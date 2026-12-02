@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置页：扫描过滤时长 + 重新扫描（标题栏固定，内容超出屏幕后可上滑滚动） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:fitsSystemWindows="true"
+        android:background="@color/black_light">
+
+    <!-- 标题栏 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/black"
+            android:paddingLeft="13dp"
+            android:paddingRight="16dp">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:id="@+id/settings_iv_back"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/back_icon"
+                android:contentDescription="@null"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:text="设置"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+    </LinearLayout>
+
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"/>
+
+    <!-- 可滚动内容区：标题栏钉在顶部，底部内容超出时可上滑 -->
+    <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+    <!-- 扫描过滤时长 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="24dp"
+            android:text="扫描过滤时长（秒）"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <EditText
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:id="@+id/settings_et_min_duration"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="12dp"
+            android:inputType="number"
+            android:maxLength="5"
+            android:textSize="15sp"
+            android:textColor="@color/white"
+            android:hint="低于该秒数的音频不进列表，默认 60"
+            android:textColorHint="@color/grey_light"
+            android:backgroundTint="@color/neteas_red"/>
+
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="8dp"
+            android:text="修改后点击“保存并重新扫描”生效；重新扫描不会打断正在播放的音乐。"
+            android:textSize="12sp"
+            android:textColor="@color/grey_light"/>
+
+    <!-- 保存并重新扫描 -->
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:id="@+id/settings_btn_save"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="28dp"
+            android:gravity="center"
+            android:text="保存并重新扫描"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFFFF"
+            android:background="@color/neteas_red"/>
+
+    <!-- 仅重新扫描 -->
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:id="@+id/settings_btn_rescan"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="仅重新扫描"
+            android:textSize="15sp"
+            android:textColor="@color/white"
+            android:background="@color/black"/>
+
+    <!-- 主题 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="主题"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <!-- 跟随系统 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="跟随系统切换"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.SwitchCompat
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_follow"
+                android:checked="true"
+                app:thumbTint="@color/switch_thumb_tint"
+                app:trackTint="@color/switch_track_tint"/>
+    </LinearLayout>
+
+    <!-- 手动深浅色（跟随系统开启时禁用置灰） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="深色模式"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.SwitchCompat
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_dark"
+                app:thumbTint="@color/switch_thumb_tint"
+                app:trackTint="@color/switch_track_tint"/>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="2dp"
+            android:text="关闭跟随系统后，可用“深色模式”手动指定日间或夜间。"
+            android:textSize="12sp"
+            android:textColor="@color/grey_light"/>
+
+    <!-- 关于 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="关于"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <!-- 版本号 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="版本"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_version"
+                android:textSize="15sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
+    <!-- 作者 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="作者"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="starlitme"
+                android:textSize="15sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
+    <!-- GitHub 项目地址（点击打开浏览器） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_item_github">
+
+        <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_github"
+                android:contentDescription="@null"/>
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="12dp"
+                android:text="GitHub 项目地址"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"/>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="2dp"
+            android:id="@+id/settings_tv_github_url"
+            android:text="https://github.com/starlitme/AndroidMusicPlayer"
+            android:textSize="12sp"
+            android:textColor="@color/grey_light"/>
+
+    <!-- 滚动到底部留白：最后一项不被屏幕边缘顶着 -->
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="24dp"/>
+
+    </LinearLayout>
+    </ScrollView>
+
+</LinearLayout>

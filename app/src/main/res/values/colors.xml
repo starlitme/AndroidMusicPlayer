@@ -1,13 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 日间（浅色）配色：网易云风格白底红点缀，资源名沿用原项目命名 -->
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
     <color name="purple_700">#FF3700B3</color>
     <color name="teal_200">#FF03DAC5</color>
     <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="black_light">#222</color>
-    <color name="white">#FFCCCCCC</color>
+    <!-- 网易云品牌红 -->
+    <color name="neteas_red">#FFC20C0C</color>
+    <!-- 底栏与卡片背景（日间为白） -->
+    <color name="black">#FFFFFFFF</color>
+    <!-- 页面背景（日间为白） -->
+    <color name="black_light">#FFF7F7F7</color>
+    <!-- 主文字（日间深灰） -->
+    <color name="white">#FF333333</color>
     <color name="pink">#33FFC0CB</color>
-    <color name="grey_light">#888</color>
+    <!-- 次级文字 -->
+    <color name="grey_light">#FF757575</color>
+    <!-- 分隔线 -->
+    <color name="divider">#FFE8E8E8</color>
+    <!-- 播放详情页兜底背景（有封面时会被取色渐变替换） -->
+    <color name="player_bg">#FF2B2B2B</color>
+    <!-- 返回箭头图标色（日间深灰、夜间浅灰，随主题自动切换） -->
+    <color name="back_icon">#FF333333</color>
+    <!-- 搜索框背景（日间浅灰） -->
+    <color name="search_box_bg">#FFF0F0F0</color>
 </resources>

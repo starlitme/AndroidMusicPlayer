@@ -11,6 +11,10 @@
         <item name="colorOnSecondary">@color/black</item>
         <!-- Status bar color. -->
         <item name="android:statusBarColor" tools:targetApi="l">?attr/colorPrimaryVariant</item>
+        <!-- 夜间深色状态栏保持浅色图标 -->
+        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
         <!-- Customize your theme here. -->
+        <!-- 开关/勾选类控件激活色：网易云品牌红（与日间 values/themes.xml 保持一致） -->
+        <item name="colorControlActivated">@color/neteas_red</item>
     </style>
 </resources>

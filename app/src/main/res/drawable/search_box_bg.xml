@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索框背景：圆角矩形，颜色随日/夜主题切换 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/search_box_bg"/>
+    <corners android:radius="18dp"/>
+</shape>

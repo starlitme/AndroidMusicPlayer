@@ -1,0 +1,1145 @@
+package com.starlitme.musicplayer;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.ContentResolver;
+import android.content.pm.ServiceInfo;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.widget.Toast;
+
+import androidx.core.app.NotificationCompat;
+import androidx.media.app.NotificationCompat.MediaStyle;
+// 说明：androidx.media:media:1.7.0 发布产物中，以下三个核心类仍在旧的
+// android.support.v4.media 包下（该库的历史遗留，Jetifier 在本工具链下不改写它），
+// 因此必须按实际存在的包名导入，MediaStyle 则在 androidx.media.app 下
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 音乐播放前台服务。
+ *
+ * 设计要点（对应修复的深色模式 bug）：
+ * 1. MediaPlayer 全程只存在这一个实例，生命周期与 Activity 完全解耦。
+ *    Activity 因深浅色切换等配置变更被系统销毁重建时，播放状态不受任何影响。
+ * 2. 通知栏媒体控制（MediaStyle + MediaSession）由本服务承载。
+ * 3. Activity 只通过 Binder 做展示与转发操作。
+ */
+public class MusicService extends Service {
+
+    public static final String ACTION_PLAY_PAUSE = "com.starlitme.musicplayer.action.PLAY_PAUSE";
+    public static final String ACTION_NEXT = "com.starlitme.musicplayer.action.NEXT";
+    public static final String ACTION_PREVIOUS = "com.starlitme.musicplayer.action.PREVIOUS";
+    public static final String ACTION_STOP = "com.starlitme.musicplayer.action.STOP";
+    /** 重新扫描本地音乐；附带 EXTRA_MIN_DURATION_SEC 时同时更新过滤时长 */
+    public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
+    public static final String EXTRA_MIN_DURATION_SEC = "min_duration_sec";
+
+    public static final String PREFS_NAME = "music_settings";
+    public static final String KEY_MIN_DURATION_SEC = "min_duration_sec";
+    /** 上次播放曲目的稳定凭据（uri 优先），用于冷启动恢复 */
+    public static final String KEY_LAST_TRACK_PATH = "last_track_path";
+    /** 播放模式：0顺序 1列表循环 2单曲循环 3随机（持久化） */
+    public static final String KEY_PLAY_MODE = "play_mode";
+    public static final int MODE_SEQUENCE = 0;
+    public static final int MODE_LOOP = 1;
+    public static final int MODE_ONE_LOOP = 2;
+    public static final int MODE_SHUFFLE = 3;
+    private int playMode = MODE_SEQUENCE;
+    /** 默认过滤：时长低于 60 秒的音频不进列表（与原版行为一致） */
+    private static final int DEFAULT_MIN_DURATION_SEC = 60;
+
+    private static final int NOTIFICATION_ID = 100;
+    private static final String CHANNEL_ID = "music_playback_channel";
+
+    private MediaPlayer player;
+    private MediaSessionCompat session;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
+    /** 当前是否持有音频焦点；请求失败时不发声 */
+    private boolean hasFocus = false;
+    /** 因焦点丢失暂停中（来电/其他播放器），焦点回来后自动续播 */
+    private boolean pausedByFocusLoss = false;
+    /** 拔耳机/断蓝牙自动暂停 */
+    private BroadcastReceiver noisyReceiver;
+    private final List<LocalMusicBean> musicList = new ArrayList<>();
+    private boolean listLoaded = false;
+    /** -1 表示尚未选中任何曲目 */
+    private int currentPlayPosition = -1;
+    /** 暂停时记录的进度，恢复播放时 seekTo 回去 */
+    private int pausePositionInSong = 0;
+    private boolean inForeground = false;
+    /** 随机模式已播历史（避免整轮内重复） */
+    private List<Integer> shuffleHistory;
+
+    /** 当前曲目的专辑封面（从歌曲文件内嵌图提取），无则为 null */
+    private Bitmap currentCover;
+    /** 无封面占位图（App 图标解码缓存）：Android 13+ 系统媒体通知从
+     *  MediaSession metadata 取封面，切歌时若 metadata 不带封面字段，
+     *  系统（含 MIUI）会继续显示上一首的封面——必须立刻写入占位图顶掉旧图 */
+    private Bitmap placeholderCover;
+
+    /** 会话保活刷新周期：系统媒体通知进度由 PlaybackState 外推渲染，
+     *  任何一次“位置被钉死”的坏状态都会永久卡住通知；播放期间周期回写真实位置自愈 */
+    private static final long SESSION_REFRESH_MS = 1000L;
+
+    /** 周期回写真实播放状态（仅在播放中自循环；停止/暂停自然停） */
+    private final Runnable sessionRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && player.isPlaying()) {
+                updateSessionPlaybackState();
+                mainHandler.postDelayed(this, SESSION_REFRESH_MS);
+            }
+        }
+    };
+    private final ExecutorService coverExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    /** 所有已注册的 UI 监听（列表页/详情页各自注册，互不覆盖） */
+    private final CopyOnWriteArrayList<OnStateChangedListener> uiListeners = new CopyOnWriteArrayList<>();
+
+    public interface OnStateChangedListener {
+        void onTrackChanged(int position);
+        void onPlaybackChanged(boolean playing);
+        void onListLoaded();
+
+        /** 播放模式切换回调（默认空，需要的页面实现） */
+        default void onPlayModeChanged(int mode) {
+        }
+
+        /** 当前曲目封面提取完成后回调（从歌曲内嵌图提取，可能为 null） */
+        default void onCoverLoaded(Bitmap cover) {
+        }
+    }
+
+    public class LocalBinder extends Binder {
+        public MusicService getService() {
+            return MusicService.this;
+        }
+    }
+
+    private final LocalBinder binder = new LocalBinder();
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        player = new MediaPlayer();
+        // 一首播完按模式接续（单曲重播/顺序末尾停/其他走 next）
+        player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+            @Override
+            public void onCompletion(MediaPlayer mp) {
+                if (musicList.isEmpty()) {
+                    return;
+                }
+                if (playMode == MODE_ONE_LOOP) {
+                    // 显式归零：部分设备上 onCompletion 后 start() 重播，瞬时
+                    // getCurrentPosition() 仍返回上轮末尾位置（播放器状态未稳定）
+                    player.seekTo(0);
+                    player.start(); // 单曲循环：原地重播
+                    // 关键：不要立即回写 session！此刻采样容易拿到“末尾位置”，
+                    // 写进去系统进度条就被钉死在 100%（即“卡在播完”的根因）。
+                    // 改为 250ms 延迟快照（状态已稳定）+ 会话保活周期自愈
+                    mainHandler.removeCallbacks(sessionRefresh);
+                    mainHandler.postDelayed(sessionRefresh, 250);
+                    return;
+                }
+                if (playMode == MODE_SEQUENCE && currentPlayPosition == musicList.size() - 1) {
+                    // 顺序模式：末尾停住，按钮态要回到"播放"，进度定格
+                    updateSessionPlaybackState();
+                    updateNotification();
+                    notifyPlaybackChanged();
+                    return;
+                }
+                next();
+            }
+        });
+        // 播放出错（文件损坏等）时跳下一首，避免整曲卡死
+        player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+            @Override
+            public boolean onError(MediaPlayer mp, int what, int extra) {
+                if (!musicList.isEmpty()) {
+                    next();
+                }
+                return true;
+            }
+        });
+        session = new MediaSessionCompat(this, "MusicService");
+        session.setCallback(new MediaSessionCompat.Callback() {
+            @Override
+            public void onPlay() {
+                resume();
+            }
+
+            @Override
+            public void onPause() {
+                pause();
+            }
+
+            @Override
+            public void onSkipToNext() {
+                next();
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                previous();
+            }
+
+            @Override
+            public void onStop() {
+                stopPlayback();
+            }
+        });
+        session.setActive(true);
+        createNotificationChannel();
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        registerNoisyReceiver();
+    }
+
+    /** 拔耳机/断蓝牙时立即暂停，避免音乐从扬声器外放 */
+    private void registerNoisyReceiver() {
+        noisyReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
+                        && player.isPlaying()) {
+                    pause();
+                }
+            }
+        };
+        IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        registerReceiver(noisyReceiver, f);
+    }
+
+    // ==================== 音频焦点 ====================
+
+    /** 播放前请求焦点；拿不到就不出声（避免与他 App 双声齐鸣） */
+    private boolean requestFocus() {
+        if (hasFocus) {
+            return true;
+        }
+        if (audioManager == null) {
+            audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        }
+        AudioManager.OnAudioFocusChangeListener listener = new AudioManager.OnAudioFocusChangeListener() {
+            @Override
+            public void onAudioFocusChange(int focusChange) {
+                switch (focusChange) {
+                    case AudioManager.AUDIOFOCUS_LOSS:
+                        // 其他 App 长期占用：完全停播并释放焦点
+                        pausedByFocusLoss = false;
+                        hasFocus = false;
+                        if (player.isPlaying()) {
+                            pause();
+                        }
+                        break;
+                    case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+                        // 来电等短暂丢失：暂停并标记，焦点回来续播
+                        if (player.isPlaying()) {
+                            pausedByFocusLoss = true;
+                            pause();
+                        }
+                        break;
+                    case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                        // 导航播报等可降音：压低音量，事后恢复
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                                AudioManager.ADJUST_LOWER, 0);
+                        break;
+                    case AudioManager.AUDIOFOCUS_GAIN:
+                        if (pausedByFocusLoss) {
+                            pausedByFocusLoss = false;
+                            resume();
+                        } else {
+                            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                                    AudioManager.ADJUST_RAISE, 0);
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+        };
+        int res;
+        if (Build.VERSION.SDK_INT >= 26) {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setOnAudioFocusChangeListener(listener)
+                    .build();
+            res = audioManager.requestAudioFocus(focusRequest);
+        } else {
+            res = audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN);
+        }
+        hasFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        return hasFocus;
+    }
+
+    /** 停止播放/服务销毁时释放焦点 */
+    private void abandonFocus() {
+        if (audioManager == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+            audioManager.abandonAudioFocusRequest(focusRequest);
+        } else {
+            audioManager.abandonAudioFocus(null);
+        }
+        hasFocus = false;
+        pausedByFocusLoss = false;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // 防 startForegroundService 5 秒超时：任何形式启动先挂前台通知，再分发动作。
+        // （当前 App 均通过 startService 启动，此行是未来改为后台触发的安全网）
+        if (Build.VERSION.SDK_INT >= 29 && !inForeground && intent != null
+                && intent.getAction() != null) {
+            startForegroundOnce();
+        }
+        // 通知栏按钮通过 PendingIntent 以 action 形式发回本服务
+        if (intent != null && intent.getAction() != null) {
+            String action = intent.getAction();
+            if (ACTION_PLAY_PAUSE.equals(action)) {
+                playPause();
+            } else if (ACTION_NEXT.equals(action)) {
+                next();
+            } else if (ACTION_PREVIOUS.equals(action)) {
+                previous();
+            } else if (ACTION_STOP.equals(action)) {
+                stopPlayback();
+            } else if (ACTION_RESCAN.equals(action)) {
+                int minSec = intent.getIntExtra(EXTRA_MIN_DURATION_SEC, -1);
+                if (minSec >= 0) {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                            .edit().putInt(KEY_MIN_DURATION_SEC, minSec).apply();
+                }
+                rescan();
+            }
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return binder;
+    }
+
+    // ==================== 数据加载 ====================
+
+    public List<LocalMusicBean> getMusicList() {
+        return musicList;
+    }
+
+    /** 首次绑定后由 Activity 调用，重复调用幂等；冷启动自动恢复上次播放的曲目（第一次打开播第一首） */
+    public void ensureMusicLoaded() {
+        if (listLoaded) {
+            return;
+        }
+        listLoaded = true;
+        loadLocalMusicData();
+        restorePlayMode();
+        notifyListLoaded();
+        restoreLastTrack();
+    }
+
+    /** 扫描完成后自动恢复：选中上次播放的曲目（按路径找回，索引会因增删漂移），无记录则选第一首；不自动出声 */
+    private void restoreLastTrack() {
+        if (musicList.isEmpty() || currentPlayPosition != -1) {
+            return;
+        }
+        int restore = 0; // 无记录/记录失效时默认第一首
+        String lastKey = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getString(KEY_LAST_TRACK_PATH, null);
+        if (lastKey != null) {
+            for (int i = 0; i < musicList.size(); i++) {
+                LocalMusicBean b = musicList.get(i);
+                // 新记录是 uri（stableKey）；旧记录是纯路径：两种都兼容匹配
+                if (lastKey.equals(b.getStableKey()) || lastKey.equals(b.getPath())) {
+                    restore = i;
+                    break;
+                }
+            }
+        }
+        selectWithoutPlay(restore);
+    }
+
+    /** 仅装载不播放（冷启动恢复上次曲目，等用户点播放再出声，不挂通知） */
+    private void selectWithoutPlay(int position) {
+        if (position < 0 || position >= musicList.size()) {
+            return;
+        }
+        LocalMusicBean musicBean = musicList.get(position);
+        try {
+            player.reset();
+            setDataSource(musicBean);
+            player.prepare(); // 预装载并停在 0ms，不 start
+        } catch (IOException e) {
+            e.printStackTrace();
+            return;
+        }
+        currentPlayPosition = position;
+        pausePositionInSong = 0;
+        saveLastTrack(musicBean);
+        extractCoverAsync(musicBean);
+        updateSessionMetadata();
+        updateSessionPlaybackState();
+        notifyTrackChanged();
+        notifyPlaybackChanged();
+    }
+
+    /** 统一数据源入口：优先 uri（content://），无 uri 时退回文件路径 */
+    private void setDataSource(LocalMusicBean bean) throws IOException {
+        if (bean.getUri() != null) {
+            player.setDataSource(this, android.net.Uri.parse(bean.getUri()));
+        } else {
+            player.setDataSource(bean.getPath());
+        }
+    }
+
+    private void saveLastTrack(LocalMusicBean bean) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit().putString(KEY_LAST_TRACK_PATH, bean.getStableKey()).apply();
+    }
+
+    private void loadLocalMusicData() {
+        // 加载本地存储中的音乐 mp3 文件到集合中（按设置的最短时长过滤）
+        int minMs = getMinDurationSec() * 1000;
+        ContentResolver resolver = getContentResolver();
+        Uri storeUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        Cursor cursor = resolver.query(storeUri, null,
+                MediaStore.Audio.Media.DURATION + " >= ?",
+                new String[]{String.valueOf(minMs)}, null);
+        if (cursor == null) {
+            return;
+        }
+        int id = 0;
+        while (cursor.moveToNext()) {
+            String song = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.TITLE));
+            String singer = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST));
+            String album = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM));
+            id++;
+            String sid = String.valueOf(id);
+            String path = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.DATA));
+            long mediaId = cursor.getLong(cursor.getColumnIndex(MediaStore.Audio.Media._ID));
+            // 稳定播放凭据：content://，DATA 列废弃后的可靠引用
+            String contentUri = android.net.Uri.withAppendedPath(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, String.valueOf(mediaId)).toString();
+            long duration = cursor.getLong(cursor.getColumnIndex(MediaStore.Audio.Media.DURATION));
+            SimpleDateFormat sdf = new SimpleDateFormat("mm:ss");
+            String time = sdf.format(new Date(duration));
+            LocalMusicBean bean = new LocalMusicBean(sid, song, singer, album, time, path, contentUri);
+            long size = 0;
+            try {
+                size = cursor.getLong(cursor.getColumnIndex(MediaStore.Audio.Media.SIZE));
+            } catch (Exception ignored) {
+            }
+            bean.setQuality(computeQuality(path, size, duration));
+            musicList.add(bean);
+        }
+        cursor.close();
+    }
+
+    /** 音质推算：无损扩展名直接判无损（再解析文件头分 Hi-Res / SQ）；否则按 平均码率=大小*8/时长(kbps) 分档 */
+    static String computeQuality(String path, long sizeBytes, long durationMs) {
+        String p = path == null ? "" : path.toLowerCase();
+        // DSD 流（dsf/dff）规格必超 CD，直接判 Hi-Res
+        boolean dsdExt = p.endsWith(".dsf") || p.endsWith(".dff");
+        if (dsdExt) {
+            return "Hi-Res";
+        }
+        boolean losslessExt = p.endsWith(".flac") || p.endsWith(".wav") || p.endsWith(".ape")
+                || p.endsWith(".alac") || p.endsWith(".aiff");
+        long kbps = 0;
+        if (durationMs > 0 && sizeBytes > 0) {
+            // kbps = bytes*8 bits / duration_ms = bits per ms = kbits per s
+            kbps = sizeBytes * 8 / durationMs;
+        }
+        if (losslessExt || kbps >= 900) {
+            // 无损：解析文件头拿真实位深/采样率，24bit 或 ≥88.2kHz 判 Hi-Res，失败按超高码率兜底
+            if (isHiRes(path, kbps)) {
+                return "Hi-Res";
+            }
+            return "无损";
+        }
+        if (durationMs <= 0 || sizeBytes <= 0) {
+            return "";
+        }
+        if (kbps >= 300) {
+            return "320K";
+        }
+        if (kbps >= 170) {
+            return "192K";
+        }
+        return "128K";
+    }
+
+    /**
+     * Hi-Res 判定：优先解析文件头拿真实规格（FLAC STREAMINFO / WAV fmt 块），
+     * 解析失败或非开头可解析的无损（ape/alac/aiff）按码率 ≥2000kbps 兜底。
+     */
+    static boolean isHiRes(String path, long kbps) {
+        try {
+            RandomAccessFile raf = new RandomAccessFile(path, "r");
+            try {
+                byte[] head = new byte[64];
+                int n = raf.read(head);
+                if (n >= 64) {
+                    String p = path == null ? "" : path.toLowerCase();
+                    // FLAC：fLaC 头，首元数据块 STREAMINFO（偏移8起）
+                    if (head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
+                        // 采样率：STREAMINFO[10..13] = 文件偏移 18..21 的 bit80-107 区段
+                        int sampleRate = ((head[18] & 0xFF) << 12) | ((head[19] & 0xFF) << 4)
+                                | ((head[20] & 0xF0) >>> 4);
+                        // 位深：低5位在 bit103-107（[20]最低位拼[21]高4位），存储值为位深-1
+                        int bps = (((head[20] & 0x01) << 4) | ((head[21] & 0xF0) >>> 4)) + 1;
+                        return bps >= 24 || sampleRate >= 88200;
+                    }
+                    // WAV：RIFF+WAVE，遍历 RIFF 块链找 fmt 块
+                    if (head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                            && head[8] == 'W' && head[9] == 'A' && head[10] == 'V' && head[11] == 'E') {
+                        int[] spec = readWavFmt(raf);
+                        if (spec != null) {
+                            return spec[1] >= 24 || spec[0] >= 88200;
+                        }
+                    }
+                }
+            } finally {
+                try {
+                    raf.close();
+                } catch (IOException ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        // 头解析不可用（ape/alac/aiff 或解析失败）：高码率兜底（CD 无损约 1000，Hi-Res 常在 2000 以上）
+        return kbps >= 2000;
+    }
+
+    /** WAV fmt 块解析：返回 {采样率, 位深}，找不到返回 null（块链遍历，最多看前4KB） */
+    private static int[] readWavFmt(RandomAccessFile raf) throws IOException {
+        raf.seek(12);
+        byte[] blk = new byte[8];
+        int limit = 4096;
+        while (limit > 0) {
+            if (raf.read(blk) != 8) {
+                return null;
+            }
+            long size = (blk[4] & 0xFFL) | ((blk[5] & 0xFFL) << 8) | ((blk[6] & 0xFFL) << 16) | ((blk[7] & 0xFFL) << 24);
+            if (blk[0] == 'f' && blk[1] == 'm' && blk[2] == 't' && blk[3] == ' ') {
+                byte[] d = new byte[16];
+                if (raf.read(d) != 16) {
+                    return null;
+                }
+                // 小端：采样率在 bit4 起4字节，位深在 bit14 起2字节
+                int sampleRate = (int) ((d[4] & 0xFFL) | ((d[5] & 0xFFL) << 8)
+                        | ((d[6] & 0xFFL) << 16) | ((d[7] & 0xFFL) << 24));
+                int bps = (d[14] & 0xFF) | ((d[15] & 0xFF) << 8);
+                return new int[]{sampleRate, bps};
+            }
+            raf.seek(raf.getFilePointer() + size + (size % 2)); // 块对齐补齐到偶数
+            limit -= 8 + size;
+        }
+        return null;
+    }
+
+    /** 当前过滤时长（秒），从设置读取 */
+    public int getMinDurationSec() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_MIN_DURATION_SEC, DEFAULT_MIN_DURATION_SEC);
+    }
+
+    /** 重新扫描：清空后按新过滤值重建列表，正在播放的曲目按稳定凭据找回位置不中断 */
+    public void rescan() {
+        String currentKey = null;
+        LocalMusicBean current = getCurrentTrack();
+        if (current != null) {
+            currentKey = current.getStableKey();
+        }
+        musicList.clear();
+        loadLocalMusicData();
+        int newPos = -1;
+        if (currentKey != null) {
+            for (int i = 0; i < musicList.size(); i++) {
+                if (currentKey.equals(musicList.get(i).getStableKey())) {
+                    newPos = i;
+                    break;
+                }
+            }
+        }
+        currentPlayPosition = newPos;
+        shuffleHistory = null; // 列表变动后随机历史作废
+        if (newPos == -1 && player.isPlaying()) {
+            // 正在播放的曲目不在新列表中，停止播放
+            player.pause();
+            pausePositionInSong = 0;
+            updateSessionPlaybackState();
+            updateNotification();
+            notifyPlaybackChanged();
+        }
+        notifyListLoaded();
+        notifyTrackChanged();
+    }
+
+    // ==================== 播放控制 ====================
+
+    /** 从指定位置开始播放（点击列表项、上一首、下一首的统一入口） */
+    public void play(int position) {
+        if (position < 0 || position >= musicList.size()) {
+            return;
+        }
+        LocalMusicBean musicBean = musicList.get(position);
+        try {
+            // reset 可在任何状态下调用，杜绝旧代码 pause/seekTo/stop 组合越权操作的问题
+            player.reset();
+            setDataSource(musicBean);
+            player.prepare();
+            // 拿不到音频焦点就不出声（他 App 独占/通话中）
+            if (!requestFocus()) {
+                Toast.makeText(this, "音频焦点被占用，稍后重试", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            currentPlayPosition = position;
+            player.start();
+        } catch (IOException e) {
+            e.printStackTrace();
+            Toast.makeText(this, "该文件无法播放", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pausePositionInSong = 0;
+        // 记住本次播放的曲目，下次冷启动自动恢复
+        saveLastTrack(musicBean);
+        // 切歌第一时问先清空封面：紧跟的 updateNotification 发出的是"无大图"版本，
+        // 杜绝部分 ROM 通知缓存沿用上一首大图（无封面歌曲尤其会永久沿用）；
+        // 新封面提取完成后再回调补发带图通知
+        currentCover = null;
+        startForegroundOnce();
+        extractCoverAsync(musicBean);
+        updateSessionMetadata();
+        updateSessionPlaybackState();
+        updateNotification();
+        notifyTrackChanged();
+        notifyPlaybackChanged();
+        scheduleSessionRefresh();
+    }
+
+    /** 播放/暂停切换（底栏播放按钮、通知栏中间按钮） */
+    public void playPause() {
+        if (currentPlayPosition == -1) {
+            // 没有选中要播放的音乐
+            Toast.makeText(this, "请选择想要播放的音乐", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (player.isPlaying()) {
+            pause();
+        } else {
+            resume();
+        }
+    }
+
+    /** 启动/重启会话保活刷新（仅播放中生效，已排的会先清理防重复） */
+    private void scheduleSessionRefresh() {
+        mainHandler.removeCallbacks(sessionRefresh);
+        if (player != null && player.isPlaying()) {
+            mainHandler.postDelayed(sessionRefresh, SESSION_REFRESH_MS);
+        }
+    }
+
+    public void pause() {
+        if (player.isPlaying()) {
+            pausePositionInSong = player.getCurrentPosition();
+            player.pause();
+            mainHandler.removeCallbacks(sessionRefresh);
+            updateSessionPlaybackState();
+            updateNotification();
+            notifyPlaybackChanged();
+        }
+    }
+
+    public void resume() {
+        if (currentPlayPosition == -1) {
+            return;
+        }
+        if (!player.isPlaying()) {
+            // 焦点被其他 App 占用时不出声，等焦点回来（焦点监听会自动续播）
+            if (!requestFocus()) {
+                pausedByFocusLoss = true;
+                return;
+            }
+            if (pausePositionInSong > 0) {
+                player.seekTo(pausePositionInSong);
+            }
+            player.start();
+            pausePositionInSong = 0;
+            // 冷启动恢复的曲目首次出声时才挂前台通知
+            startForegroundOnce();
+            updateSessionPlaybackState();
+            updateNotification();
+            notifyPlaybackChanged();
+            scheduleSessionRefresh();
+        }
+    }
+
+    /** 播放下一首：按模式取下一首（随机不重复直到整轮放完） */
+    public void next() {
+        if (musicList.isEmpty()) {
+            return;
+        }
+        if (currentPlayPosition == -1) {
+            play(0);
+            return;
+        }
+        play(nextIndexByMode());
+    }
+
+    private int nextIndexByMode() {
+        int size = musicList.size();
+        switch (playMode) {
+            case MODE_SHUFFLE: {
+                if (size == 1) {
+                    return currentPlayPosition;
+                }
+                if (shuffleHistory == null) {
+                    shuffleHistory = new ArrayList<>();
+                }
+                if (!shuffleHistory.contains(currentPlayPosition)) {
+                    shuffleHistory.add(currentPlayPosition);
+                }
+                if (shuffleHistory.size() >= size) {
+                    // 整轮放完，重新洗牌
+                    shuffleHistory = new ArrayList<>();
+                }
+                int nxt;
+                do {
+                    nxt = (int) (Math.random() * size);
+                } while (nxt == currentPlayPosition || shuffleHistory.contains(nxt));
+                shuffleHistory.add(nxt);
+                return nxt;
+            }
+            case MODE_ONE_LOOP:
+                return currentPlayPosition;
+            case MODE_LOOP:
+                return (currentPlayPosition + 1) % size;
+            case MODE_SEQUENCE:
+            default:
+                // 顺序：末尾停住，不回续首
+                return currentPlayPosition + 1 < size ? currentPlayPosition + 1 : currentPlayPosition;
+        }
+    }
+
+    /** 播放上一首，第一首往前回到最后一首 */
+    public void previous() {
+        if (musicList.isEmpty()) {
+            return;
+        }
+        if (currentPlayPosition <= 0) {
+            play(musicList.size() - 1);
+        } else {
+            play(currentPlayPosition - 1);
+        }
+    }
+
+    public int getPlayMode() {
+        return playMode;
+    }
+
+    /** 循环切换：顺序→列表循环→单曲循环→随机→顺序，持久化并通知 UI */
+    public void cyclePlayMode() {
+        playMode = (playMode + 1) % 4;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putInt(KEY_PLAY_MODE, playMode).apply();
+        for (OnStateChangedListener l : uiListeners) {
+            l.onPlayModeChanged(playMode);
+        }
+    }
+
+    private void restorePlayMode() {
+        playMode = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_PLAY_MODE, MODE_SEQUENCE);
+        if (playMode < 0 || playMode > 3) {
+            playMode = MODE_SEQUENCE;
+        }
+    }
+
+    /** 彻底停止（通知栏关闭按钮）：停播、释放焦点、撤下通知、结束服务 */
+    public void stopPlayback() {
+        if (player.isPlaying()) {
+            player.pause();
+        }
+        pausePositionInSong = 0;
+        abandonFocus();
+        notifyPlaybackChanged();
+        if (inForeground) {
+            stopForeground(true);
+            inForeground = false;
+        }
+        stopSelf();
+    }
+
+    public boolean isPlaying() {
+        return player.isPlaying();
+    }
+
+    public int getCurrentPlayPosition() {
+        return currentPlayPosition;
+    }
+
+    // ==================== 进度与拖动 ====================
+
+    public int getSongPosition() {
+        try {
+            return player.getCurrentPosition();
+        } catch (IllegalStateException e) {
+            return 0;
+        }
+    }
+
+    public int getSongDuration() {
+        try {
+            return player.getDuration();
+        } catch (IllegalStateException e) {
+            return 0;
+        }
+    }
+
+    public void seekTo(int msec) {
+        if (currentPlayPosition == -1) {
+            return;
+        }
+        try {
+            // 暂停状态下拖动进度时同步记忆点，恢复播放时从新位置继续
+            if (!player.isPlaying() && pausePositionInSong > 0) {
+                pausePositionInSong = msec;
+            }
+            player.seekTo(msec);
+            updateSessionPlaybackState();
+        } catch (IllegalStateException ignored) {
+        }
+    }
+
+    // ==================== 封面 ====================
+
+    public Bitmap getCurrentCover() {
+        return currentCover;
+    }
+
+    /** 后台提取歌曲内嵌封面，完成后主线程回调并刷新通知大图。
+     *  降采样：内嵌图可能 3000x3000（解码后几十 MB），按显示尺寸2倍解码防内存暴涨。
+     *  单线程队列串行提取，回调时若已切到下一首（本 bean 非当前曲目）则丢弃，防旧图盖新歌 */
+    private void extractCoverAsync(final LocalMusicBean bean) {
+        coverExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap bmp = null;
+                MediaMetadataRetriever mmr = null;
+                try {
+                    mmr = new MediaMetadataRetriever();
+                    if (bean.getUri() != null) {
+                        mmr.setDataSource(MusicService.this, android.net.Uri.parse(bean.getUri()));
+                    } else {
+                        mmr.setDataSource(bean.getPath());
+                    }
+                    byte[] data = mmr.getEmbeddedPicture();
+                    if (data != null) {
+                        // 目标边长 1024：锁屏/系统媒体控制会把封面拉到屏宽级别渲染
+                        // （2K 屏约 800px+），旧目标 512 会被拉伸 2~3 倍发糊；
+                        // 常见内嵌图 1000x1000 在 1024 目标下原样解码，一比一清晰
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                        o.inSampleSize = computeInSampleSize(o.outWidth, o.outHeight, 1024);
+                        o.inJustDecodeBounds = false;
+                        bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                    }
+                } catch (Exception e) {
+                    bmp = null;
+                } finally {
+                    if (mmr != null) {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                final Bitmap result = bmp;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        // 队列串行提取可能晚到：切歌后旧任务的结果直接丢弃
+                        LocalMusicBean current = getCurrentTrack();
+                        if (current == null || !current.getStableKey().equals(bean.getStableKey())) {
+                            return;
+                        }
+                        currentCover = result;
+                        // 封面就绪后同步 MediaSession metadata（锁屏/系统媒体控制从 session 取图），
+                        // 再补发带图通知
+                        updateSessionMetadata();
+                        for (OnStateChangedListener l : uiListeners) {
+                            l.onCoverLoaded(result);
+                        }
+                        if (inForeground) {
+                            updateNotification();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /** 计算降采样倍数：结果不小于目标边长的 1/2（1024 目标下只有 ≥2048px 的大图才降） */
+    private static int computeInSampleSize(int w, int h, int target) {
+        int sample = 1;
+        while (w / (sample * 2) >= target && h / (sample * 2) >= target) {
+            sample *= 2;
+        }
+        return sample;
+    }
+
+    public LocalMusicBean getCurrentTrack() {
+        if (currentPlayPosition >= 0 && currentPlayPosition < musicList.size()) {
+            return musicList.get(currentPlayPosition);
+        }
+        return null;
+    }
+
+    // ==================== MediaSession 状态 ====================
+
+    private void updateSessionMetadata() {
+        LocalMusicBean bean = getCurrentTrack();
+        MediaMetadataCompat.Builder mb = new MediaMetadataCompat.Builder();
+        if (bean != null) {
+            mb.putString(MediaMetadataCompat.METADATA_KEY_TITLE, bean.getSong());
+            mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, bean.getSinger());
+            mb.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, bean.getAlbum());
+            mb.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, parseDurationToMillis(bean.getDuration()));
+            // 封面必须每次都写入（无真实封面时用占位图顶）：metadata 缺封面字段时
+            // 系统媒体控制会沿用上一首的图，这是"切歌沿用旧封面"的真正根因
+            mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, getPlaceholderCoverIfNull(currentCover));
+        }
+        session.setMetadata(mb.build());
+    }
+
+    /** 占位封面懒加载：App 图标（mipmap/music）解码一次永久缓存 */
+    private Bitmap getPlaceholderCoverIfNull(Bitmap cover) {
+        if (cover != null) {
+            return cover;
+        }
+        if (placeholderCover == null) {
+            placeholderCover = BitmapFactory.decodeResource(getResources(), R.mipmap.music);
+        }
+        return placeholderCover;
+    }
+
+    private void updateSessionPlaybackState() {
+        PlaybackStateCompat.Builder sb = new PlaybackStateCompat.Builder();
+        sb.setActions(PlaybackStateCompat.ACTION_PLAY
+                | PlaybackStateCompat.ACTION_PAUSE
+                | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackStateCompat.ACTION_STOP);
+        int state = player.isPlaying() ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
+        sb.setState(state, player.getCurrentPosition(), 1.0f);
+        session.setPlaybackState(sb.build());
+    }
+
+    private long parseDurationToMillis(String duration) {
+        // LocalMusicBean 里存的是 "mm:ss" 格式，转回毫秒供锁屏进度条使用
+        if (TextUtils.isEmpty(duration)) {
+            return 0;
+        }
+        try {
+            String[] parts = duration.split(":");
+            long min = Long.parseLong(parts[0]);
+            long sec = parts.length > 1 ? Long.parseLong(parts[1]) : 0;
+            return (min * 60 + sec) * 1000;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // ==================== 通知 ====================
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "音乐播放", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("音乐播放控制");
+            channel.setShowBadge(false);
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private void startForegroundOnce() {
+        if (!inForeground) {
+            // Android 14+（API 34）必须使用带 foregroundServiceType 的重载，
+            // 否则抛 MissingForegroundServiceTypeException；类型与 Manifest 的
+            // android:foregroundServiceType="mediaPlayback" 对应
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, buildNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification());
+            }
+            inForeground = true;
+        }
+    }
+
+    private void updateNotification() {
+        if (!inForeground) {
+            return;
+        }
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, buildNotification());
+        }
+    }
+
+    private Notification buildNotification() {
+        LocalMusicBean bean = getCurrentTrack();
+        String song = bean == null ? "" : bean.getSong();
+        String singer = bean == null ? "" : bean.getSinger();
+        boolean playing = player.isPlaying();
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_music)
+                .setContentTitle(song)
+                .setContentText(singer)
+                .setContentIntent(buildContentIntent())
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setOngoing(playing)
+                .addAction(R.drawable.ic_notif_previous, "上一首", buildActionIntent(ACTION_PREVIOUS, 1))
+                .addAction(playing ? R.drawable.ic_notif_pause : R.drawable.ic_notif_play,
+                        playing ? "暂停" : "播放", buildActionIntent(ACTION_PLAY_PAUSE, 2))
+                .addAction(R.drawable.ic_notif_next, "下一首", buildActionIntent(ACTION_NEXT, 3))
+                .addAction(R.drawable.ic_notif_close, "关闭", buildActionIntent(ACTION_STOP, 4))
+                .setStyle(new MediaStyle()
+                        .setMediaSession(session.getSessionToken())
+                        // 紧凑视图显示 上一首/播放暂停/下一首 三个按钮
+                        .setShowActionsInCompactView(0, 1, 2));
+
+        // 大图标同理：无真实封面时用占位图，旧版本系统的通知大图也不会沿用上一首
+        builder.setLargeIcon(getPlaceholderCoverIfNull(currentCover));
+
+        return builder.build();
+    }
+
+    private PendingIntent buildContentIntent() {
+        Intent intent = new Intent(this, MainActivity.class);
+        // NEW_TASK + MainActivity(singleTask)：任务已在时提到前台，清掉其上的
+        // 播放页/设置页，回到栈底唯一的主页实例（不重建）。若主页是 standard 模式，
+        // NEW_TASK 并不阻止在栈顶新建实例，每点一次通知叠一层，返回时来回弹
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(this, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private PendingIntent buildActionIntent(String action, int requestCode) {
+        Intent intent = new Intent(this, MusicService.class);
+        intent.setAction(action);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    // ==================== Activity 回调 ====================
+
+    public void addUiListener(OnStateChangedListener listener) {
+        if (listener != null && !uiListeners.contains(listener)) {
+            uiListeners.add(listener);
+        }
+    }
+
+    public void removeUiListener(OnStateChangedListener listener) {
+        uiListeners.remove(listener);
+    }
+
+    private void notifyTrackChanged() {
+        for (OnStateChangedListener l : uiListeners) {
+            l.onTrackChanged(currentPlayPosition);
+        }
+    }
+
+    private void notifyPlaybackChanged() {
+        for (OnStateChangedListener l : uiListeners) {
+            l.onPlaybackChanged(player.isPlaying());
+        }
+    }
+
+    private void notifyListLoaded() {
+        for (OnStateChangedListener l : uiListeners) {
+            l.onListLoaded();
+        }
+    }
+
+    // ==================== 生命周期 ====================
+
+    @Override
+    public void onDestroy() {
+        mainHandler.removeCallbacks(sessionRefresh);
+        abandonFocus();
+        if (noisyReceiver != null) {
+            try {
+                unregisterReceiver(noisyReceiver);
+            } catch (Exception ignored) {
+            }
+            noisyReceiver = null;
+        }
+        if (session != null) {
+            session.release();
+            session = null;
+        }
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        coverExecutor.shutdown();
+        currentCover = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 用户从最近任务划掉应用时停止播放
+        stopPlayback();
+        super.onTaskRemoved(rootIntent);
+    }
+}

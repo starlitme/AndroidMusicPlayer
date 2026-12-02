@@ -1,24 +1,71 @@
 ##  Android 本地简易音乐播放器
 
 ```
-applicationId "com.example.musicplayer"
-minSdk 24
-targetSdk 30
-versionCode 1
-versionName '1.0.1'
-Gradle v7.0.2
-Gradle build tool v7.0
+applicationId "com.starlitme.musicplayer"
+namespace "com.starlitme.musicplayer"
+minSdk 24        （Android 7.0）
+targetSdk 36     （Android 16）
+compileSdk 36
+versionCode 2
+versionName '1.0.2'
+Gradle 8.11.1
+AGP (Android Gradle Plugin) 8.9.1
+JDK 17
 ```
 
-**实现功能：** 播放、暂停、上一曲、下一曲，点击列表进行播放。
+**实现功能：** 播放、暂停、上一曲、下一曲，点击列表进行播放；四种播放模式（顺序/列表循环/单曲循环/随机，随机整轮不重复）；
+通知栏媒体控制；歌词（内嵌 + .lrc 双源）；音质分级标识；界面深色/浅色跟随系统；网易云风格界面（列表页 + 唱片播放页 + 封面取色背景 + 歌词页）；设置页可调整扫描过滤时长、主题模式并重新扫描。
 
-**bug：手机系统切换深/浅色模式** 会自动播放，且同时播放切换次数首歌曲。
+## 设置功能
 
-- bug来源：添加了监听音乐播放完然后播放下一首的代码后出现，删除该段代码则消失。
-- 修复方法：**不要在app运行时切换深色模式！！！**
+- 列表页右上角齿轮进入设置；
+- **扫描过滤时长（秒）**：低于该秒数的音频不进列表（默认 60，与原版行为一致），持久化保存；
+- **重新扫描**：保存后立即重扫；重扫不打断播放——正在播放的曲目按文件路径在新列表中找回位置，找不到时才停止；
+- **主题双开关**：「跟随系统」默认开；关闭后可手动选浅色/深色（网易云红主题色）。
 
-**Thanks:**
+## 界面说明
 
-哔哩哔哩up主：写bug的狐狸
+- **列表页**：标题栏（含搜索/设置入口）+ 曲目列表（序号 / 歌名 / 歌手-专辑 / 音质标识 / 时长）+ 迷你播放条（含上一首/播放/下一首）；
+  正在播放的行歌名变红、序号换成跳动指示条；支持按歌名/歌手/专辑实时过滤；点击迷你条或封面进入播放详情页。
+- **播放详情页**：黑胶唱片 + 唱臂的经典布局——播放时唱片匀速旋转、唱臂搭上，
+  暂停时旋转与唱臂同步停下/抬起；中央显示歌曲内嵌专辑封面（圆形裁剪），
+  页面背景根据封面取色生成暗色渐变（Palette），无封面时使用默认深灰背景；进度条每 500ms 刷新且支持拖动；
+  点唱片/歌词区在**黑胶页 ⇄ 歌词页**间切换；分屏/自由窗口下唱片组整体等比缩放（唱片顶钉位 + 刚体变换，唱针永不飘出盘面）；
+  播放列表弹窗（底部弹出、点行即播）；播放模式切换（顺序/列表循环/单曲循环/随机图标随模式变化）。
+- **歌词**：双源读取——优先歌曲内嵌（MP3 解析 ID3v2.2/2.3/2.4 的 USLT/ULT 帧；
+  FLAC 解析 VorbisComment 的 LYRICS/UNSYNCEDLYRICS），其次同目录同名 `.lrc`（UTF-8/GBK 自适应）；
+  `LrcView` 自绘网易云风格：当前行居中高亮加粗、按离中心距离淡出、平滑滚动，
+  支持多时间标签/`[offset:]` 偏移/无时间标签纯文本；切歌有竞态保护（过期结果按路径丢弃）。
+- **封面来源**：`MediaMetadataRetriever` 提取歌曲内嵌封面图，
+  后台线程执行、主线程回调；解码目标 1024px 保证锁屏/系统媒体控制清晰，
+  切歌瞬间用 App 图标占位顶掉旧封面（防系统通知缓存沿用），提取回调带过期丢弃（防旧图盖新歌）；
+  通知大图与 MediaSession metadata（锁屏/系统媒体控制取图处）双通道同步。
 
-视频地址 [https://www.bilibili.com/video/BV1oJ41197fi](https://gitee.com/link?target=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1oJ41197fi)
+## 架构说明
+
+播放器整体运行在前台服务 `MusicService` 中（单实例 MediaPlayer），Activity 只是 UI 层：
+- Activity 与服务通过 Binder 交互，深浅色切换等配置变更导致 Activity 销毁重建时，播放不受任何影响；
+- 通知栏控制（MediaStyle + MediaSession）由服务承载，退到桌面或锁屏后仍可切歌、暂停、关闭；
+- 用户从最近任务划掉应用时停止播放；
+- MediaSession 保活刷新：播放期间服务端每 1s 回写真实（播放态/位置）到 session——
+  系统媒体通知的进度由 PlaybackState 外推渲染，任何一次“位置钉死”的坏状态
+  （如单曲循环重播瞬间 `start()` 后采样仍返回上轮末尾位置的竞态）最多 1s 内自愈；
+- 通知 contentIntent 搭配 MainActivity `singleTask`：点通知回到唯一主页实例，
+  不叠层、返回不弹跳；外部"打开方式"输入经 `onNewIntent` 解析。
+
+
+
+## 深浅色说明
+
+主题基于 `Theme.MaterialComponents.DayNight`，颜色按昼夜拆分：
+- 浅色系统：浅灰背景、白色卡片、深色文字；
+- 深色系统：保持项目原有观感（黑底、浅灰文字）；
+- 主题色为红色，深浅两套下控件着色一致（设置页"跟随系统"关闭后可手动锁定某一档）。
+
+## 已知的技术备注
+
+`androidx.media:media:1.7.0` 的发布产物中，`MediaSessionCompat`、`PlaybackStateCompat`、
+`MediaMetadataCompat` 三个核心类仍在旧包名 `android.support.v4.media.session` 下
+（该库历史遗留），代码里按实际包名导入；若未来迁移到 Media3 可一并解决。
+
+> 

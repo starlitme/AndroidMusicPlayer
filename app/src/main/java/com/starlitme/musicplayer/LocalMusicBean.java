@@ -1,4 +1,4 @@
-package com.example.musicplayer;
+package com.starlitme.musicplayer;
 
 public class LocalMusicBean {
 
@@ -7,7 +7,11 @@ public class LocalMusicBean {
     private String singer;//歌手名称
     private String album;//专辑名称
     private String duration;//歌曲时长
-    private String path;//歌曲路径
+    private String path;//歌曲路径（展示/歌词查找用；播放一律用 uri）
+    /** 播放用稳定引用：content:// 形式，targetSdk 35+ 下 DATA 列废弃后的唯一可靠凭据 */
+    private String uri;
+    /** 音质标签：无损 / 320K / 192K / 128K（按扩展名+平均码率推算） */
+    private String quality;
 
     public LocalMusicBean() {
     }
@@ -21,12 +25,38 @@ public class LocalMusicBean {
         this.path = path;
     }
 
+    public LocalMusicBean(String id, String song, String singer, String album, String duration, String path, String uri) {
+        this(id, song, singer, album, duration, path);
+        this.uri = uri;
+    }
+
+    public String getUri() {
+        return uri;
+    }
+
+    public void setUri(String uri) {
+        this.uri = uri;
+    }
+
+    /** 稳定识别（重扫定位/持久化）：优先 uri，无 uri 时退回 path */
+    public String getStableKey() {
+        return uri != null ? uri : path;
+    }
+
     public String getId() {
         return id;
     }
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public String getQuality() {
+        return quality;
+    }
+
+    public void setQuality(String quality) {
+        this.quality = quality;
     }
 
     public String getSong() {

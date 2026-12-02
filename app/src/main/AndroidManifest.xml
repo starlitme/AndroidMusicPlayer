@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="com.example.musicplayer">
-        <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 存储权限按系统版本分层：Android 13+ 用 READ_MEDIA_AUDIO，
+         Android 10-12 用 READ_EXTERNAL_STORAGE，Android 9 及以下读写都申请 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission
+            android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+            android:maxSdkVersion="28"/>
+    <!-- 前台服务（Android 9+ 必需） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Android 14+ 的媒体播放前台服务类型权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Android 13+ 通知权限（通知栏控制依赖） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <application
+            android:name=".MusicApp"
             android:allowBackup="true"
             android:icon="@mipmap/music"
             android:label="@string/app_name"
@@ -12,13 +26,38 @@
             android:requestLegacyExternalStorage="true">
         <activity
                 android:name=".MainActivity"
-                android:exported="true">
+                android:exported="true"
+                android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
 
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- 声明可打开音频文件：出现在文件管理器的"打开方式"里 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="audio/*"/>
+            </intent-filter>
         </activity>
+
+        <activity
+                android:name=".NowPlayingActivity"
+                android:exported="false"/>
+
+        <activity
+                android:name=".SettingsActivity"
+                android:exported="false"/>
+
+        <service
+                android:name=".MusicService"
+                android:exported="false"
+                android:foregroundServiceType="mediaPlayback"/>
     </application>
 
 </manifest>

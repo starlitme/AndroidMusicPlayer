@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放详情页（网易云唱片页风格：唱臂 + 旋转黑胶 + 封面 + 进度 + 控制） -->
+<FrameLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:id="@+id/now_playing_root"
+        android:clipChildren="false"
+        android:background="@color/player_bg">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:clipChildren="false"
+            android:fitsSystemWindows="true"
+            android:gravity="center_horizontal">
+
+        <TextView
+                android:layout_width="270dp"
+                android:layout_height="wrap_content"
+                android:id="@+id/now_playing_song"
+                android:layout_marginTop="40dp"
+                android:gravity="center"
+                android:text="@string/app_name"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:textColor="#FFF2F2F2"
+                android:singleLine="true"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:focusable="true"
+                android:focusableInTouchMode="true"/>
+
+        <TextView
+                android:layout_width="270dp"
+                android:layout_height="wrap_content"
+                android:id="@+id/now_playing_singer"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:textSize="14sp"
+                android:textColor="#FFB4B4B4"
+                android:singleLine="true"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:focusable="true"
+                android:focusableInTouchMode="true"/>
+
+        <!-- 唱片页/歌词页切换区（占弹性空间；点击唱片或空白处切换两页） -->
+        <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:id="@+id/now_playing_switcher">
+
+        <!-- 唱片区：旋转载体 = 唱片底图 + 封面，唱臂叠加在外层。
+             注意：必须固定 276x276dp，不能用 wrap_content——压缩窗口下父容器
+             的 AT_MOST 约束会把 wrap 外壳裁小（而内部唱片帧仍满尺寸），
+             导致缩放锚点与唱片真实几何脱节、缩小后位置错乱 -->
+        <FrameLayout
+                android:layout_width="276dp"
+                android:layout_height="276dp"
+                android:layout_marginTop="70dp"
+                android:layout_gravity="center_horizontal"
+                android:clipChildren="false"
+                android:id="@+id/now_playing_disc_area">
+
+            <FrameLayout
+                    android:layout_width="276dp"
+                    android:layout_height="276dp"
+                    android:layout_gravity="center"
+                    android:id="@+id/now_playing_disc">
+
+                <ImageView
+                        android:layout_width="276dp"
+                        android:layout_height="276dp"
+                        android:src="@drawable/ic_disc"
+                        android:contentDescription="@null"/>
+
+                <com.google.android.material.imageview.ShapeableImageView
+                        android:layout_width="184dp"
+                        android:layout_height="184dp"
+                        android:layout_gravity="center"
+                        android:id="@+id/now_playing_cover"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/ic_default_cover"
+                        app:shapeAppearanceOverlay="@style/CircleImage"
+                        android:contentDescription="@null"/>
+            </FrameLayout>
+
+            <com.google.android.material.imageview.ShapeableImageView
+                    android:layout_width="85dp"
+                    android:layout_height="153dp"
+                    android:id="@+id/now_playing_tonearm"
+                    android:layout_gravity="top|start"
+                    android:layout_marginStart="123dp"
+                    android:layout_marginTop="-63dp"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/ic_tonearm"
+                    android:contentDescription="@null"/>
+        </FrameLayout>
+
+        <!-- 歌词页（默认隐藏；与唱片区切换显示；顶部留空避开返回键与歌名行） -->
+        <com.starlitme.musicplayer.LrcView
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:id="@+id/now_playing_lrc"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="48dp"
+                android:paddingLeft="32dp"
+                android:paddingRight="32dp"
+                android:visibility="gone"/>
+        </FrameLayout>
+
+        <!-- 进度条 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginLeft="28dp"
+                android:layout_marginRight="28dp"
+                android:gravity="center_vertical">
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/now_playing_cur_time"
+                    android:text="00:00"
+                    android:textSize="12sp"
+                    android:textColor="#FF9B9B9B"/>
+
+            <SeekBar
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginLeft="10dp"
+                    android:layout_marginRight="10dp"
+                    android:id="@+id/now_playing_seek"
+                    android:max="1000"
+                    android:progressTint="@color/neteas_red"
+                    android:progressBackgroundTint="#FF6E6E6E"
+                    android:thumbTint="@color/neteas_red"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/now_playing_total_time"
+                    android:text="00:00"
+                    android:textSize="12sp"
+                    android:textColor="#FF9B9B9B"/>
+        </LinearLayout>
+
+        <!-- 控制按钮：三主键组居中，两侧模式/列表键对称分居两端 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="36dp"
+                android:gravity="center_vertical">
+
+            <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:id="@+id/now_playing_iv_mode"
+                    android:src="@drawable/ic_mode_sequence"
+                    android:layout_marginLeft="20dp"
+                    android:contentDescription="@null"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                <ImageView
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:id="@+id/now_playing_iv_last"
+                        android:src="@drawable/ic_player_previous"
+                        android:contentDescription="@null"/>
+
+                <ImageView
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:id="@+id/now_playing_iv_play"
+                        android:src="@drawable/ic_ring_play"
+                        android:layout_marginLeft="18dp"
+                        android:layout_marginRight="18dp"
+                        android:contentDescription="@null"/>
+
+                <ImageView
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:id="@+id/now_playing_iv_next"
+                        android:src="@drawable/ic_player_next"
+                        android:contentDescription="@null"/>
+            </LinearLayout>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:id="@+id/now_playing_iv_playlist"
+                    android:src="@drawable/ic_playlist"
+                    android:layout_marginRight="20dp"
+                    android:contentDescription="@null"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 返回按钮（左上角） -->
+    <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:id="@+id/now_playing_back"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="20dp"
+            android:layout_marginTop="20dp"
+            android:src="@drawable/ic_player_back"
+            android:contentDescription="@null"/>
+</FrameLayout>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开关轨道颜色：开=网易云品牌红、关=中灰、禁用=暗灰 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/neteas_red"/>
+    <item android:state_enabled="false" android:color="#FF5A5A5A"/>
+    <item android:color="#FF9E9E9E"/>
+</selector>

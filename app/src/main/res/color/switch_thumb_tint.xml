@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开关滑块颜色：开=白（红轨上）、关=浅灰、禁用=中灰 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="#FFFFFFFF"/>
+    <item android:state_enabled="false" android:color="#FF8A8A8A"/>
+    <item android:color="#FFBDBDBD"/>
+</selector>

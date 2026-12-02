@@ -1,82 +1,104 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.cardview.widget.CardView
+<!-- 网易云本地音乐列表行：序号/播放指示 | 歌名 + 歌手-专辑 | 时长 -->
+<LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
-        xmlns:app="http://schemas.android.com/apk/res-auto"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginRight="5dp"
-        android:layout_marginLeft="5dp"
-        android:layout_marginTop="5dp"
-        app:contentPadding="10dp"
-        app:cardCornerRadius="10dp"
-        app:cardElevation="1dp"
-        app:cardBackgroundColor="@color/black"
-        >
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
-    <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+    <FrameLayout
+            android:layout_width="32dp"
+            android:layout_height="32dp">
+
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:id="@+id/item_local_music_num"
+                android:layout_gravity="center"
                 android:text="1"
-                android:layout_centerVertical="true"
-                android:textSize="16sp"
-                android:textStyle="bold"
+                android:textSize="15sp"
                 android:textColor="@color/grey_light"/>
+
+        <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:id="@+id/item_local_music_indicator"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_playing_anim"
+                android:visibility="gone"
+                android:contentDescription="@null"/>
+    </FrameLayout>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="12dp">
+
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:id="@+id/item_local_music_song"
-                android:text="所念皆星河"
                 android:textSize="16sp"
-                android:textStyle="bold"
                 android:textColor="@color/white"
-                android:layout_toRightOf="@id/item_local_music_num"
                 android:singleLine="true"
-                android:layout_marginLeft="16dp"/>
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/item_local_music_singer"
-                android:text="CMJ"
-                android:layout_below="@id/item_local_music_song"
-                android:layout_alignLeft="@id/item_local_music_song"
-                android:layout_marginTop="10dp"
-                android:textSize="14sp"
-                android:textColor="@color/grey_light"/>
-        <TextView
-                android:layout_width="2dp"
-                android:layout_height="18dp"
-                android:id="@+id/item_local_music_line"
-                android:background="@color/grey_light"
-                android:layout_toRightOf="@id/item_local_music_singer"
-                android:layout_marginLeft="10dp"
-                android:layout_marginRight="10dp"
-                android:layout_alignTop="@id/item_local_music_singer"/>
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/item_local_music_album"
-                android:text="专辑名称"
-                android:layout_toRightOf="@id/item_local_music_line"
-                android:layout_toLeftOf="@id/item_local_music_duration"
-                android:layout_alignTop="@id/item_local_music_singer"
-                android:textSize="14sp"
-                android:textColor="@color/grey_light"
-                android:ellipsize="end"
-                android:singleLine="true"/>
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/item_local_music_duration"
-                android:layout_alignTop="@id/item_local_music_singer"
-                android:layout_alignParentRight="true"
-                android:text="04:30"
-                android:textSize="14sp"
-                android:textColor="@color/grey_light"/>
+                android:ellipsize="end"/>
 
-    </RelativeLayout>
+        <!-- 歌手行：音质徽标 + 音质标签 + 歌手-专辑（无音质时前两者隐藏） -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="4dp">
 
-</androidx.cardview.widget.CardView>
+            <ImageView
+                    android:layout_width="wrap_content"
+                    android:layout_height="10dp"
+                    android:id="@+id/item_local_music_quality_icon"
+                    android:adjustViewBounds="true"
+                    android:src="@drawable/ic_wyy_sq"
+                    android:visibility="gone"
+                    android:contentDescription="@null"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/item_local_music_quality_text"
+                    android:layout_marginLeft="3dp"
+                    android:paddingLeft="4dp"
+                    android:paddingRight="4dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/grey_light"
+                    android:background="@drawable/bg_quality_tag_outline"
+                    android:visibility="gone"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/item_local_music_singer"
+                    android:layout_marginLeft="4dp"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"
+                    android:singleLine="true"
+                    android:ellipsize="end"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/item_local_music_duration"
+            android:textSize="13sp"
+            android:textColor="@color/grey_light"/>
+</LinearLayout>

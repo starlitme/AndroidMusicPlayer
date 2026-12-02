@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 夜间（深色）配色：网易云夜间风格 -->
+    <!-- 网易云品牌红 -->
+    <color name="neteas_red">#FFEC4141</color>
+    <!-- 底栏与卡片背景 -->
+    <color name="black">#FF2B2B2B</color>
+    <!-- 页面背景 -->
+    <color name="black_light">#FF1E1E1E</color>
+    <!-- 主文字 -->
+    <color name="white">#FFD0D0D0</color>
+    <!-- 次级文字 -->
+    <color name="grey_light">#FF8F8F8F</color>
+    <!-- 分隔线 -->
+    <color name="divider">#FF3A3A3A</color>
+    <!-- 播放详情页兜底背景 -->
+    <color name="player_bg">#FF2B2B2B</color>
+    <!-- 返回箭头图标色（夜间浅灰） -->
+    <color name="back_icon">#FFD0D0D0</color>
+    <!-- 搜索框背景（夜间深灰） -->
+    <color name="search_box_bg">#FF3B3B3B</color>
+</resources>
