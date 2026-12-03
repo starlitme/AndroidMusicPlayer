@@ -219,14 +219,14 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 返回按钮（左上角） -->
+    <!-- 返回按钮（左上角；与歌名行垂直对齐，动态 marginTop 在 Java 里叠加状态栏高度） -->
     <ImageView
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:id="@+id/now_playing_back"
             android:layout_gravity="top|start"
             android:layout_marginStart="20dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="40dp"
             android:src="@drawable/ic_player_back"
             android:contentDescription="@null"/>
 </FrameLayout>

@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -107,6 +108,9 @@ public class NowPlayingActivity extends AppCompatActivity
         rootLayout = findViewById(R.id.now_playing_root);
         songTv = findViewById(R.id.now_playing_song);
         singerTv = findViewById(R.id.now_playing_singer);
+        // 返回键下移避让状态栏：沉浸式布局下它的 marginTop 从屏幕顶端起算，
+        // 固定值在不同状态栏高度的机型上会与状态栏图标叠在一起——动态叠加状态栏高度
+        applyBackButtonInset();
         // 跑马灯：触屏设备上焦点会被按钮抢走，必须 setSelected(true) 才能常滚
         songTv.setSelected(true);
         singerTv.setSelected(true);
@@ -210,6 +214,20 @@ public class NowPlayingActivity extends AppCompatActivity
             musicService.removeUiListener(this);
         }
         super.onStop();
+    }
+
+    /** 返回键避让状态栏：marginTop = 状态栏高度 + 12dp（不写死：刘海屏/异形屏状态栏高度不一） */
+    private void applyBackButtonInset() {
+        View back = findViewById(R.id.now_playing_back);
+        int sbh = 0;
+        int rid = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (rid > 0) {
+            sbh = getResources().getDimensionPixelSize(rid);
+        }
+        float density = getResources().getDisplayMetrics().density;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) back.getLayoutParams();
+        lp.topMargin = sbh + (int) (12 * density);
+        back.setLayoutParams(lp);
     }
 
     /**
