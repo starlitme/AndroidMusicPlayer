@@ -7,7 +7,7 @@ minSdk 24        （Android 7.0）
 targetSdk 36     （Android 16）
 compileSdk 36
 versionCode 2
-versionName '1.0.2'
+versionName '1.0.3'
 Gradle 8.11.1
 AGP (Android Gradle Plugin) 8.9.1
 JDK 17
