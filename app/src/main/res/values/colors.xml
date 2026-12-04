@@ -25,4 +25,6 @@
     <color name="back_icon">#FF333333</color>
     <!-- 搜索框背景（日间浅灰） -->
     <color name="search_box_bg">#FFF0F0F0</color>
+    <!-- 次级按钮背景（日间浅灰，用于“保存并重新扫描”等非强调按钮；夜间深灰见 values-night） -->
+    <color name="secondary_btn_bg">#FFE0E0E0</color>
 </resources>

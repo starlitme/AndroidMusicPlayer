@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <!-- Android 13+ 通知权限（通知栏控制依赖） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 状态栏歌词悬浮窗（Android 6.0+ 运行时引导授权，未授权时开关无法打开） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 
     <application
             android:name=".MusicApp"
@@ -58,6 +60,11 @@
                 android:name=".MusicService"
                 android:exported="false"
                 android:foregroundServiceType="mediaPlayback"/>
+
+        <!-- 状态栏歌词悬浮窗：非前台服务，开关打开时存活 -->
+        <service
+                android:name=".StatusBarLrcService"
+                android:exported="false"/>
     </application>
 
 </manifest>

@@ -3,12 +3,19 @@ package com.starlitme.musicplayer;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.OverScroller;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,6 +27,12 @@ import java.util.regex.Pattern;
 /**
  * 网易云风格歌词视图：当前行居中高亮加粗，其余行按离中心距离淡出，自动平滑滚动。
  * 支持 LRC（多时间标签一行、[offset:] 整体偏移）；无时间标签的纯文本按未同步歌词逐行展示。
+ *
+ * 手动浏览（方案B）：手指上下拖动进入浏览态——跟唱暂停、当前行高亮继续随播放推进；
+ * 中央显示指示线与“从这行播放”▶按钮（点按跳播到指示行，回调外部 seek），底部显示
+ * “回到当前行”胶囊（点按滚回当前行恢复跟唱）；拖动带惯性滑动、边界钳制；
+ * 未同步纯文本歌词仅可拖动浏览、无指示线与按钮；空白单击仍为切页（交给外部
+ * OnClickListener，行为不变）。
  */
 public class LrcView extends View {
 
@@ -53,6 +66,42 @@ public class LrcView extends View {
     private float scrollY;
     private ValueAnimator scroller;
 
+    // ==================== 手动浏览（方案B：拖动 + 点行跳播） ====================
+
+    /** 点“从这行播放”回调：外部负责 seek 到该时间戳并恢复进度刷新 */
+    public interface OnLrcSeekListener {
+        void onLrcSeek(long timeMs);
+    }
+
+    private OnLrcSeekListener lrcSeekListener;
+
+    public void setOnLrcSeekListener(OnLrcSeekListener l) {
+        lrcSeekListener = l;
+    }
+
+    /** 手动浏览态：跟唱暂停（不自动居中），当前行高亮仍随播放推进 */
+    private boolean userScrolling = false;
+    /** 惯性滑动器 */
+    private final OverScroller fling;
+    private VelocityTracker velocity;
+    private final int touchSlop;
+    /** 按下时的屏幕 Y（点击容差判定）与最近一次移动的屏幕 Y */
+    private float downY;
+    private float lastMoveY;
+    /** 本次触摸是否已判定为拖动 */
+    private boolean dragging = false;
+    /** 歌词内容总高度（rebuild 时更新） */
+    private float contentH = 0f;
+    /** 覆盖层（指示线/按钮/胶囊）渐显透明度 */
+    private float overlayAlpha = 0f;
+    private ValueAnimator overlayFade;
+    /** ▶ 与 ▾ 的命中区域（onDraw 绘制时更新） */
+    private final RectF playRect = new RectF();
+    private final RectF backRect = new RectF();
+    /** 覆盖层画笔（线条/圆形/路径/胶囊文字共用） */
+    private final Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path tmpPath = new Path();
+
     private final TextPaint paintNormal = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
     private final TextPaint paintHl = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
 
@@ -67,6 +116,8 @@ public class LrcView extends View {
     public LrcView(Context context, AttributeSet attrs, int defStyle) {
         super(context, attrs, defStyle);
         setClickable(true);
+        fling = new OverScroller(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         paintNormal.setColor(0xFFFFFFFF);
         paintNormal.setAlpha(ALPHA_NORMAL);
         paintNormal.setTextSize(dp(16));
@@ -84,8 +135,17 @@ public class LrcView extends View {
         lines.clear();
         current = -1;
         scrollY = 0;
+        userScrolling = false;
+        dragging = false;
+        overlayAlpha = 0f;
+        if (overlayFade != null) {
+            overlayFade.cancel();
+        }
         if (scroller != null) {
             scroller.cancel();
+        }
+        if (!fling.isFinished()) {
+            fling.abortAnimation();
         }
         empty = raw == null || raw.trim().isEmpty();
         if (!empty) {
@@ -113,7 +173,12 @@ public class LrcView extends View {
         }
         if (idx != current) {
             current = idx;
-            animateTo(targetScroll(current));
+            if (userScrolling) {
+                // 手动浏览：只推进高亮，不抢滚动位置
+                invalidate();
+            } else {
+                animateTo(targetScroll(current));
+            }
         }
     }
 
@@ -150,6 +215,195 @@ public class LrcView extends View {
             }
         });
         scroller.start();
+    }
+
+    // ==================== 手动浏览：触摸、惯性与覆盖层控制 ====================
+
+    /** 可滚动的最大位置（内容不足一屏时为 0，此时不允许进入浏览态） */
+    private float maxScroll() {
+        return Math.max(0f, contentH - (getHeight() - getPaddingTop() - getPaddingBottom()));
+    }
+
+    private float clampScroll(float v) {
+        float max = maxScroll();
+        if (v < 0f) {
+            return 0f;
+        }
+        return v > max ? max : v;
+    }
+
+    /** 手指按下时终止跟唱动画与惯性，避免与拖动打架 */
+    private void stopAnimations() {
+        if (scroller != null && scroller.isRunning()) {
+            scroller.cancel();
+        }
+        if (!fling.isFinished()) {
+            fling.abortAnimation();
+        }
+    }
+
+    /** 进入浏览态（首次判定为拖动时调用），覆盖层渐显 */
+    private void enterManual() {
+        if (userScrolling) {
+            return;
+        }
+        userScrolling = true;
+        fadeOverlay(1f);
+    }
+
+    /** 退出浏览态并平滑滚回当前行，恢复跟唱 */
+    private void exitManual() {
+        userScrolling = false;
+        fadeOverlay(0f);
+        animateTo(targetScroll(current));
+    }
+
+    private void fadeOverlay(float target) {
+        if (overlayFade != null && overlayFade.isRunning()) {
+            overlayFade.cancel();
+        }
+        overlayFade = ValueAnimator.ofFloat(overlayAlpha, target);
+        overlayFade.setDuration(160);
+        overlayFade.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                overlayAlpha = (Float) animation.getAnimatedValue();
+                invalidate();
+            }
+        });
+        overlayFade.start();
+    }
+
+    /** 指示线当前压住（离屏幕中心最近）的行号，无行返回 -1 */
+    private int centeredLineIndex() {
+        float cy = getHeight() / 2f;
+        int best = -1;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < lines.size(); i++) {
+            Line l = lines.get(i);
+            float d = Math.abs(l.top + l.height / 2f - scrollY + getPaddingTop() - cy);
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private boolean hitBackButton(float x, float y) {
+        return !backRect.isEmpty() && backRect.contains(x, y);
+    }
+
+    private boolean hitPlayButton(float x, float y) {
+        return !playRect.isEmpty() && playRect.contains(x, y);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (empty) {
+            return super.onTouchEvent(event); // “暂无歌词”占位：保留原点击行为
+        }
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downY = lastMoveY = event.getY();
+                dragging = false;
+                stopAnimations();
+                if (velocity == null) {
+                    velocity = VelocityTracker.obtain();
+                }
+                velocity.clear();
+                velocity.addMovement(event);
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                velocity.addMovement(event);
+                float y = event.getY();
+                float dy = lastMoveY - y;
+                lastMoveY = y;
+                if (!dragging && Math.abs(y - downY) > touchSlop) {
+                    if (maxScroll() > 0f) {
+                        dragging = true;
+                        enterManual();
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    } else {
+                        return true; // 内容不满一屏：滑动既不浏览也不当点击
+                    }
+                }
+                if (dragging) {
+                    scrollY = clampScroll(scrollY + dy);
+                    invalidate();
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                velocity.addMovement(event);
+                velocity.computeCurrentVelocity(1000,
+                        ViewConfiguration.get(getContext()).getScaledMaximumFlingVelocity());
+                float vy = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                if (dragging) {
+                    // 惯性滑动：手指向上甩（vy 为负）→ 内容继续向上滚（scrollY 增大），故取负号
+                    if (Math.abs(vy) > ViewConfiguration.get(getContext())
+                            .getScaledMinimumFlingVelocity()) {
+                        fling.fling(0, (int) scrollY, 0, (int) (-vy),
+                                0, 0, 0, (int) maxScroll());
+                        postInvalidateOnAnimation();
+                    }
+                    return true;
+                }
+                // 超出点击容差且未成拖动：既不切页也不触发按钮
+                if (Math.abs(event.getY() - downY) > touchSlop) {
+                    return true;
+                }
+                // 单击：先给浏览态覆盖层，未命中再走原切页点击
+                if (userScrolling && hitBackButton(event.getX(), event.getY())) {
+                    exitManual();
+                    return true;
+                }
+                if (userScrolling && synced && hitPlayButton(event.getX(), event.getY())) {
+                    int idx = centeredLineIndex();
+                    if (idx >= 0 && lines.get(idx).time >= 0) {
+                        long t = lines.get(idx).time;
+                        userScrolling = false;
+                        fadeOverlay(0f);
+                        current = idx;
+                        animateTo(targetScroll(idx));
+                        if (lrcSeekListener != null) {
+                            lrcSeekListener.onLrcSeek(t);
+                        }
+                    }
+                    return true;
+                }
+                performClick();
+                return true;
+            }
+            default:
+                if (velocity != null) {
+                    velocity.addMovement(event);
+                }
+                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    dragging = false;
+                    if (velocity != null) {
+                        velocity.recycle();
+                        velocity = null;
+                    }
+                }
+                return true;
+        }
+    }
+
+    @Override
+    public void computeScroll() {
+        super.computeScroll();
+        if (fling.computeScrollOffset()) {
+            scrollY = clampScroll(fling.getCurrY());
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick(); // 触发外部 OnClickListener（切页），行为不变
     }
 
     // ==================== 解析 ====================
@@ -227,6 +481,7 @@ public class LrcView extends View {
             l.height = Math.max(l.layout.getHeight(), l.layoutHl.getHeight());
             y += l.height + spacing;
         }
+        contentH = y;
     }
 
     private StaticLayout build(String text, TextPaint p, int w) {
@@ -242,7 +497,8 @@ public class LrcView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         if (!empty) {
             rebuild();
-            scrollY = targetScroll(current);
+            // 分屏/自由窗口尺寸变化：浏览态保留当前位置（只钳制到新边界），跟唱态照旧居中
+            scrollY = userScrolling ? clampScroll(scrollY) : targetScroll(current);
         }
     }
 
@@ -290,5 +546,75 @@ public class LrcView extends View {
         }
         paintNormal.setAlpha(ALPHA_NORMAL);
         canvas.restore();
+        drawOverlay(canvas);
+    }
+
+    /** 浏览态覆盖层：中央指示线 + ▶从这行播放 + 底部▾回到当前行胶囊（仅同步歌词且非空） */
+    private void drawOverlay(Canvas canvas) {
+        if (!synced || empty || overlayAlpha <= 0.01f) {
+            playRect.setEmpty();
+            backRect.setEmpty();
+            return;
+        }
+        float w = getWidth();
+        float cy = getHeight() / 2f;
+
+        // 中央指示线（右端给 ▶ 按钮留位）
+        float playR = dp(11);
+        float playCx = w - getPaddingRight() - dp(16) - playR;
+        float lineRight = playCx - playR - dp(10);
+        overlayPaint.setStyle(Paint.Style.STROKE);
+        overlayPaint.setStrokeWidth(dp(1));
+        overlayPaint.setColor(overlayColor(0x4D));
+        canvas.drawLine(getPaddingLeft(), cy, lineRight, cy, overlayPaint);
+
+        // ▶ 圆底 + 三角（从指示线所在行开始播放）
+        overlayPaint.setStyle(Paint.Style.FILL);
+        overlayPaint.setColor(overlayColor(0x33));
+        canvas.drawCircle(playCx, cy, playR, overlayPaint);
+        overlayPaint.setColor(overlayColor(0xE6));
+        float s = dp(5.5f);
+        tmpPath.reset();
+        tmpPath.moveTo(playCx - s * 0.7f, cy - s);
+        tmpPath.lineTo(playCx - s * 0.7f, cy + s);
+        tmpPath.lineTo(playCx + s * 0.9f, cy);
+        tmpPath.close();
+        canvas.drawPath(tmpPath, overlayPaint);
+        playRect.set(playCx - playR - dp(10), cy - playR - dp(10),
+                playCx + playR + dp(10), cy + playR + dp(10));
+
+        // 底部“回到当前行”胶囊
+        String label = "回到当前行";
+        float fontSize = dp(12);
+        overlayPaint.setTextSize(fontSize);
+        float textW = overlayPaint.measureText(label);
+        float chevW = dp(9);
+        float padH = dp(12);
+        float padV = dp(7);
+        float capW = padH + chevW + dp(6) + textW + padH;
+        float capH = fontSize + padV * 2;
+        float capBottom = getHeight() - dp(20);
+        float left = w / 2f - capW / 2f;
+        backRect.set(left, capBottom - capH, left + capW, capBottom);
+        overlayPaint.setStyle(Paint.Style.FILL);
+        overlayPaint.setColor(overlayColor(0x40));
+        canvas.drawRoundRect(backRect, capH / 2, capH / 2, overlayPaint);
+        Paint.FontMetrics fm = overlayPaint.getFontMetrics();
+        float baseline = backRect.top + (capH - fm.bottom - fm.top) / 2f;
+        overlayPaint.setColor(overlayColor(0xF2));
+        canvas.drawText(label, left + padH + chevW + dp(6), baseline, overlayPaint);
+        float ax = left + padH + chevW / 2f;
+        float ay = backRect.centerY();
+        tmpPath.reset();
+        tmpPath.moveTo(ax - chevW / 2f, ay - dp(2));
+        tmpPath.lineTo(ax + chevW / 2f, ay - dp(2));
+        tmpPath.lineTo(ax, ay + dp(3.5f));
+        tmpPath.close();
+        canvas.drawPath(tmpPath, overlayPaint);
+    }
+
+    /** 覆盖层颜色：白色 + 基础透明度 × 渐显进度 */
+    private int overlayColor(int baseAlpha) {
+        return ((int) (baseAlpha * overlayAlpha) << 24) | 0xFFFFFF;
     }
 }

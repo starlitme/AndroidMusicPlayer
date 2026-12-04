@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ContentResolver;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -67,7 +68,18 @@ public class MusicService extends Service {
     public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
     public static final String EXTRA_MIN_DURATION_SEC = "min_duration_sec";
 
+    /** 状态栏歌词：当前行变化广播（同包内定向发送，StatusBarLrcService 接收）。
+     *  visible=true 播放中显示 / false 暂停、停止、无歌词时隐藏 */
+    public static final String ACTION_STATUSBAR_LRC = "com.starlitme.musicplayer.action.STATUSBAR_LRC";
+    public static final String EXTRA_LRC_TEXT = "lrc_text";
+    public static final String EXTRA_LRC_VISIBLE = "lrc_visible";
+    /** 悬浮窗服务启动时发来的状态查询：收到即回一条“当前句+显隐”，让刚挂上的
+     *  悬浮窗立即对齐（否则播放中开开关要空窗到下一句歌词变化才显示） */
+    public static final String ACTION_STATUSBAR_LRC_QUERY = "com.starlitme.musicplayer.action.STATUSBAR_LRC_QUERY";
+
     public static final String PREFS_NAME = "music_settings";
+    /** 与其他应用同时播放（默认关）：开=不请求/不响应音频焦点，两个应用可同时出声 */
+    public static final String KEY_MIX_AUDIO = "mix_audio";
     public static final String KEY_MIN_DURATION_SEC = "min_duration_sec";
     /** 上次播放曲目的稳定凭据（uri 优先），用于冷启动恢复 */
     public static final String KEY_LAST_TRACK_PATH = "last_track_path";
@@ -92,6 +104,31 @@ public class MusicService extends Service {
     private boolean hasFocus = false;
     /** 因焦点丢失暂停中（来电/其他播放器），焦点回来后自动续播 */
     private boolean pausedByFocusLoss = false;
+    /** 「与其他应用同时播放」开关监听：播放中切换即时生效 */
+    private final SharedPreferences.OnSharedPreferenceChangeListener mixAudioListener =
+            new SharedPreferences.OnSharedPreferenceChangeListener() {
+                @Override
+                public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+                    if (!KEY_MIX_AUDIO.equals(key) || player == null) {
+                        return;
+                    }
+                    boolean mix = prefs.getBoolean(KEY_MIX_AUDIO, false);
+                    if (mix) {
+                        // 开：物理释放当前焦点（他应用可立即拿回），本应用继续播放不受打断
+                        freePhysicalFocus();
+                    } else if (player.isPlaying()) {
+                        // 关：撤掉 mix 假旗重新入焦点协议；抢不到则暂停等焦点回来续播
+                        hasFocus = false;
+                        if (!requestFocus()) {
+                            pausedByFocusLoss = true;
+                            pause();
+                        }
+                    } else {
+                        // 关且未播放：只需撤旗，下次播放自然走完整请求
+                        hasFocus = false;
+                    }
+                }
+            };
     /** 拔耳机/断蓝牙自动暂停 */
     private BroadcastReceiver noisyReceiver;
     private final List<LocalMusicBean> musicList = new ArrayList<>();
@@ -115,12 +152,37 @@ public class MusicService extends Service {
      *  任何一次“位置被钉死”的坏状态都会永久卡住通知；播放期间周期回写真实位置自愈 */
     private static final long SESSION_REFRESH_MS = 1000L;
 
-    /** 周期回写真实播放状态（仅在播放中自循环；停止/暂停自然停） */
+    // ==================== 状态栏歌词（服务端数据源） ====================
+
+    /** 当前曲目解析后的歌词时间轴，元素为 [timeMs, text] */
+    private final List<long[]> lrcTimeline = new ArrayList<>();
+    private final List<String> lrcTexts = new ArrayList<>();
+    /** 无时间标签的纯文本歌词（true 时不推送状态栏歌词） */
+    private boolean lrcUnsynced = false;
+    /** 当前已推送给外部的歌词行号，-1 表示未开始 */
+    private int lrcCurrentIndex = -1;
+    private final ExecutorService lrcExecutor = Executors.newSingleThreadExecutor();
+    /** 状态栏歌词开关的 SharedPreferences 键（设置页写入，服务读取决定是否推送） */
+    public static final String KEY_STATUSBAR_LRC = "statusbar_lrc_enabled";
+    /** 悬浮窗服务启动后发 ACTION_STATUSBAR_LRC_QUERY 查询当前歌词状态，收到即
+     *  回一条“当前句+显隐”广播让悬浮窗立即对齐（避免开开关后要等下一句才显示） */
+    private final BroadcastReceiver sbLrcQueryReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (ACTION_STATUSBAR_LRC_QUERY.equals(intent.getAction())) {
+                pushCurrentLrc(player != null && player.isPlaying());
+            }
+        }
+    };
+
+    /** 周期回写真实播放状态（仅在播放中自循环；停止/暂停自然停）。
+     *  同一节拍顺带推进状态栏歌词行（每秒一次对单行歌词粒度足够）。 */
     private final Runnable sessionRefresh = new Runnable() {
         @Override
         public void run() {
             if (player != null && player.isPlaying()) {
                 updateSessionPlaybackState();
+                pushStatusbarLyricIfChanged();
                 mainHandler.postDelayed(this, SESSION_REFRESH_MS);
             }
         }
@@ -174,6 +236,16 @@ public class MusicService extends Service {
                     // 改为 250ms 延迟快照（状态已稳定）+ 会话保活周期自愈
                     mainHandler.removeCallbacks(sessionRefresh);
                     mainHandler.postDelayed(sessionRefresh, 250);
+                    // 悬浮歌词：重播后进度归零、当前句退回前奏，同样延后 250ms
+                    // 采样同步（避开重播瞬间位置未稳定的竞态；服务已销毁则跳过）
+                    mainHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (player != null && player.isPlaying()) {
+                                pushCurrentLrc(true);
+                            }
+                        }
+                    }, 250);
                     return;
                 }
                 if (playMode == MODE_SEQUENCE && currentPlayPosition == musicList.size() - 1) {
@@ -181,6 +253,8 @@ public class MusicService extends Service {
                     updateSessionPlaybackState();
                     updateNotification();
                     notifyPlaybackChanged();
+                    // 自然停住：悬浮歌词隐藏
+                    sendSbLrcState(false, "");
                     return;
                 }
                 next();
@@ -227,6 +301,17 @@ public class MusicService extends Service {
         createNotificationChannel();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         registerNoisyReceiver();
+        // 「与其他应用同时播放」播放中切换即时生效（SP 监听，不依赖设置页存活）
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(mixAudioListener);
+        // 自定义 action 的接收器：targetSdk 34+ 在 Android 14+ 上必须显式声明
+        // RECEIVER_NOT_EXPORTED（仅本 App 可投递），否则注册时直接 SecurityException
+        IntentFilter qf = new IntentFilter(ACTION_STATUSBAR_LRC_QUERY);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(sbLrcQueryReceiver, qf, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(sbLrcQueryReceiver, qf);
+        }
     }
 
     /** 拔耳机/断蓝牙时立即暂停，避免音乐从扬声器外放 */
@@ -246,8 +331,15 @@ public class MusicService extends Service {
 
     // ==================== 音频焦点 ====================
 
-    /** 播放前请求焦点；拿不到就不出声（避免与他 App 双声齐鸣） */
+    /** 播放前请求焦点；拿不到就不出声（避免与他 App 双声齐鸣）
+     *  「与其他应用同时播放」开启时跳过焦点协议：不请求（不打断别人），
+     *  若此前物理持有焦点也顺手释放；hasFocus 仅作“允许出声”旗使用 */
     private boolean requestFocus() {
+        if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_MIX_AUDIO, false)) {
+            freePhysicalFocus(); // 释放真实持有的焦点，还给他应用
+            hasFocus = true;     // 逻辑旗：mix 模式下永远允许出声
+            return true;
+        }
         if (hasFocus) {
             return true;
         }
@@ -308,6 +400,18 @@ public class MusicService extends Service {
         }
         hasFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         return hasFocus;
+    }
+
+    /** 仅物理释放焦点（不动 hasFocus 逻辑旗）：mix 模式开启/切换时还回焦点用 */
+    private void freePhysicalFocus() {
+        if (audioManager == null || !hasFocus) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+            audioManager.abandonAudioFocusRequest(focusRequest);
+        } else if (Build.VERSION.SDK_INT < 26) {
+            audioManager.abandonAudioFocus(null);
+        }
     }
 
     /** 停止播放/服务销毁时释放焦点 */
@@ -417,6 +521,8 @@ public class MusicService extends Service {
         pausePositionInSong = 0;
         saveLastTrack(musicBean);
         extractCoverAsync(musicBean);
+        // 状态栏歌词：恢复的曲目同样预载歌词时间轴，否则恢复后首次点播放整首无悬浮词
+        loadLrcAsync(musicBean);
         updateSessionMetadata();
         updateSessionPlaybackState();
         notifyTrackChanged();
@@ -636,6 +742,8 @@ public class MusicService extends Service {
             }
             currentPlayPosition = position;
             player.start();
+            // 进程可能被系统回收过：开关仍开则确保悬浮窗服务在跑
+            ensureSbLrcService();
         } catch (IOException e) {
             e.printStackTrace();
             Toast.makeText(this, "该文件无法播放", Toast.LENGTH_SHORT).show();
@@ -644,6 +752,9 @@ public class MusicService extends Service {
         pausePositionInSong = 0;
         // 记住本次播放的曲目，下次冷启动自动恢复
         saveLastTrack(musicBean);
+        // 状态栏歌词：切歌重置时间轴并异步解析新曲歌词
+        resetLrcState();
+        loadLrcAsync(musicBean);
         // 切歌第一时问先清空封面：紧跟的 updateNotification 发出的是"无大图"版本，
         // 杜绝部分 ROM 通知缓存沿用上一首大图（无封面歌曲尤其会永久沿用）；
         // 新封面提取完成后再回调补发带图通知
@@ -680,6 +791,165 @@ public class MusicService extends Service {
         }
     }
 
+    // ==================== 状态栏歌词：解析与推送 ====================
+
+    /** 切歌/停止时重置歌词状态 */
+    private void resetLrcState() {
+        lrcTimeline.clear();
+        lrcTexts.clear();
+        lrcUnsynced = false;
+        lrcCurrentIndex = -1;
+    }
+
+    /** 异步解析当前曲目歌词（内嵌 + 同名.lrc，复用 LyricsReader） */
+    private void loadLrcAsync(final LocalMusicBean bean) {
+        if (bean == null) {
+            return;
+        }
+        final String path = bean.getPath();
+        lrcExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final String raw = LyricsReader.read(path);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        // 切歌竞态：处理结果时确保还是当前曲目且仍在服务生命周期内
+                        LocalMusicBean cur = getCurrentTrack();
+                        if (cur == null || !cur.getStableKey().equals(bean.getStableKey())) {
+                            return;
+                        }
+                        parseLrcRaw(raw);
+                        // 解析完成立即同步当前句（不等节拍器下一拍，切歌秒显首句）；
+                        // 以实际播放态定显隐，防“解析完成前用户已暂停”的竞态
+                        pushCurrentLrc(player != null && player.isPlaying());
+                    }
+                });
+            }
+        });
+    }
+
+    /** 解析歌词原文（与 LrcView 同规则：多时间标签/offset），仅保留同步歌词 */
+    private void parseLrcRaw(String raw) {
+        resetLrcState();
+        if (raw == null || raw.trim().isEmpty()) {
+            return;
+        }
+        long offset = 0;
+        java.util.regex.Matcher om = java.util.regex.Pattern
+                .compile("\\[offset:\\s*([+-]?\\d+)\\s*\\]").matcher(raw);
+        if (om.find()) {
+            try {
+                offset = Long.parseLong(om.group(1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        java.util.regex.Pattern timeTag = java.util.regex.Pattern
+                .compile("\\[(\\d{1,3}):(\\d{1,2}(?:\\.\\d{1,3})?)\\]");
+        List<long[]> tl = new ArrayList<>();
+        List<String> tx = new ArrayList<>();
+        for (String ln : raw.split("\\r?\\n")) {
+            String line = ln.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            java.util.regex.Matcher m = timeTag.matcher(line);
+            List<Long> times = new ArrayList<>();
+            while (m.find()) {
+                long min = Long.parseLong(m.group(1));
+                float sec = Float.parseFloat(m.group(2));
+                times.add((long) (min * 60000 + sec * 1000) - offset);
+            }
+            if (times.isEmpty()) {
+                continue;
+            }
+            String text = timeTag.matcher(line).replaceAll("").trim();
+            if (text.isEmpty()) {
+                continue;
+            }
+            for (long t : times) {
+                tl.add(new long[]{t});
+                tx.add(text);
+            }
+        }
+        if (tl.isEmpty()) {
+            lrcUnsynced = true; // 纯文本歌词：不推送状态栏
+            return;
+        }
+        // 按时间排序（双列表同步冒泡：小数据量直接选择排序）
+        for (int i = 0; i < tl.size(); i++) {
+            for (int j = i + 1; j < tl.size(); j++) {
+                if (tl.get(j)[0] < tl.get(i)[0]) {
+                    long[] tt = tl.get(i); tl.set(i, tl.get(j)); tl.set(j, tt);
+                    String ts = tx.get(i); tx.set(i, tx.get(j)); tx.set(j, ts);
+                }
+            }
+        }
+        lrcTimeline.addAll(tl);
+        lrcTexts.addAll(tx);
+    }
+
+    /** 当前歌词行号（-1 未开始） */
+    private int lrcIndexAt(long posMs) {
+        int idx = -1;
+        for (int i = 0; i < lrcTimeline.size(); i++) {
+            if (lrcTimeline.get(i)[0] <= posMs) {
+                idx = i;
+            } else {
+                break;
+            }
+        }
+        return idx;
+    }
+
+    /** 歌词行变化时发送广播（每秒节拍器驱动，行没变不发）；播放状态切换另由
+     *  sendSbLrcState 显式发显/隐信号 */
+    private void pushStatusbarLyricIfChanged() {
+        if (lrcTimeline.isEmpty() || lrcUnsynced) {
+            return;
+        }
+        int idx = lrcIndexAt(getSongPosition());
+        if (idx != lrcCurrentIndex) {
+            lrcCurrentIndex = idx;
+            sendSbLrcState(true, idx >= 0 ? lrcTexts.get(idx) : "");
+        }
+    }
+
+    /** 显式同步悬浮窗状态（文本+显隐）：play/resume 发 true，pause/stop 发 false。
+     *  开关未开时直接不广播（悬浮窗服务不在运行，广播只是空投） */
+    private void sendSbLrcState(boolean visible, String text) {
+        if (!getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(KEY_STATUSBAR_LRC, false)) {
+            return;
+        }
+        Intent it = new Intent(ACTION_STATUSBAR_LRC);
+        it.setPackage(getPackageName());
+        it.putExtra(EXTRA_LRC_VISIBLE, visible);
+        it.putExtra(EXTRA_LRC_TEXT, text == null ? "" : text);
+        sendBroadcast(it);
+    }
+
+    /** 悬浮窗服务可能随进程被系统回收：开关仍开时随播放兜底拉起
+     *  （startService 对已运行的服务幂等，只会再走一次 onStartCommand） */
+    private void ensureSbLrcService() {
+        if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(KEY_STATUSBAR_LRC, false)
+                && android.provider.Settings.canDrawOverlays(this)) {
+            startService(new Intent(this, StatusBarLrcService.class));
+        }
+    }
+
+    /** 按当前进度取当前句并推送（切歌/恢复播放后立即同步，不等下一句） */
+    private void pushCurrentLrc(boolean visible) {
+        if (lrcTimeline.isEmpty() || lrcUnsynced) {
+            sendSbLrcState(false, "");
+            return;
+        }
+        int idx = lrcIndexAt(getSongPosition());
+        lrcCurrentIndex = idx;
+        sendSbLrcState(visible, idx >= 0 ? lrcTexts.get(idx) : "");
+    }
+
     public void pause() {
         if (player.isPlaying()) {
             pausePositionInSong = player.getCurrentPosition();
@@ -688,6 +958,8 @@ public class MusicService extends Service {
             updateSessionPlaybackState();
             updateNotification();
             notifyPlaybackChanged();
+            // 暂停：悬浮歌词隐藏
+            pushCurrentLrc(false);
         }
     }
 
@@ -712,6 +984,10 @@ public class MusicService extends Service {
             updateNotification();
             notifyPlaybackChanged();
             scheduleSessionRefresh();
+            // 恢复播放：悬浮歌词立即同步显示当前句
+            pushCurrentLrc(true);
+            // 进程可能被系统回收过：开关仍开则确保悬浮窗服务在跑
+            ensureSbLrcService();
         }
     }
 
@@ -804,6 +1080,8 @@ public class MusicService extends Service {
         pausePositionInSong = 0;
         abandonFocus();
         notifyPlaybackChanged();
+        // 停止：悬浮歌词隐藏
+        sendSbLrcState(false, "");
         if (inForeground) {
             stopForeground(true);
             inForeground = false;
@@ -1115,6 +1393,12 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         mainHandler.removeCallbacks(sessionRefresh);
+        lrcExecutor.shutdown();
+        try {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .unregisterOnSharedPreferenceChangeListener(mixAudioListener);
+        } catch (Exception ignored) {
+        }
         abandonFocus();
         if (noisyReceiver != null) {
             try {
@@ -1122,6 +1406,10 @@ public class MusicService extends Service {
             } catch (Exception ignored) {
             }
             noisyReceiver = null;
+        }
+        try {
+            unregisterReceiver(sbLrcQueryReceiver);
+        } catch (Exception ignored) {
         }
         if (session != null) {
             session.release();

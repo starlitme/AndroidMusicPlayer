@@ -56,41 +56,54 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-    <!-- 扫描过滤时长 -->
-    <TextView
-            android:layout_width="wrap_content"
+    <!-- 扫描过滤时长：标签与输入框同行 -->
+    <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:layout_marginLeft="16dp"
-            android:layout_marginTop="24dp"
-            android:text="扫描过滤时长（秒）"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="24dp">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="扫描过滤时长（秒）"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+
+        <EditText
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:id="@+id/settings_et_min_duration"
+                android:layout_marginLeft="12dp"
+                android:inputType="number"
+                android:maxLength="5"
+                android:gravity="center"
+                android:textSize="15sp"
+                android:textColor="@color/white"
+                android:hint="默认 60"
+                android:textColorHint="@color/grey_light"
+                android:backgroundTint="@color/neteas_red"/>
+    </LinearLayout>
+
+    <!-- 重新扫描（主操作，红色，置上） -->
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:id="@+id/settings_btn_rescan"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="28dp"
+            android:gravity="center"
+            android:text="重新扫描"
             android:textSize="15sp"
             android:textStyle="bold"
-            android:textColor="@color/white"/>
-
-    <EditText
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:id="@+id/settings_et_min_duration"
-            android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="12dp"
-            android:inputType="number"
-            android:maxLength="5"
-            android:textSize="15sp"
-            android:textColor="@color/white"
-            android:hint="低于该秒数的音频不进列表，默认 60"
-            android:textColorHint="@color/grey_light"
-            android:backgroundTint="@color/neteas_red"/>
-
-    <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="8dp"
-            android:text="修改后点击“保存并重新扫描”生效；重新扫描不会打断正在播放的音乐。"
-            android:textSize="12sp"
-            android:textColor="@color/grey_light"/>
+            android:textColor="#FFFFFFFF"
+            android:background="@color/neteas_red"/>
 
     <!-- 保存并重新扫描 -->
     <TextView
@@ -99,27 +112,49 @@
             android:id="@+id/settings_btn_save"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginTop="28dp"
+            android:layout_marginTop="14dp"
             android:gravity="center"
             android:text="保存并重新扫描"
             android:textSize="15sp"
             android:textStyle="bold"
-            android:textColor="#FFFFFFFF"
-            android:background="@color/neteas_red"/>
-
-    <!-- 仅重新扫描 -->
-    <TextView
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:id="@+id/settings_btn_rescan"
-            android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
-            android:text="仅重新扫描"
-            android:textSize="15sp"
             android:textColor="@color/white"
-            android:background="@color/black"/>
+            android:background="@color/secondary_btn_bg"/>
+
+    <!-- 播放 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="播放"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <!-- 与其他应用同时播放：开=忽略音频焦点（不打断别人也不被打断，两边同时出声） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="与其他应用同时播放"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.SwitchCompat
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_mix"
+                app:thumbTint="@color/switch_thumb_tint"
+                app:trackTint="@color/switch_track_tint"/>
+    </LinearLayout>
 
     <!-- 主题 -->
     <TextView
@@ -183,15 +218,249 @@
                 app:trackTint="@color/switch_track_tint"/>
     </LinearLayout>
 
+    <!-- 状态栏歌词 -->
     <TextView
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="2dp"
-            android:text="关闭跟随系统后，可用“深色模式”手动指定日间或夜间。"
-            android:textSize="12sp"
-            android:textColor="@color/grey_light"/>
+            android:layout_marginTop="32dp"
+            android:text="状态栏歌词"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="启用"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.SwitchCompat
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_sblrc"
+                app:thumbTint="@color/switch_thumb_tint"
+                app:trackTint="@color/switch_track_tint"/>
+    </LinearLayout>
+
+    <!-- 配置折叠行：点按展开/收起以下调节项（默认收起）；箭头与“关于”区同款，展开时转 90° 朝下 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_sblrc_cfg_toggle">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="配置"
+                android:textSize="15sp"
+                android:textColor="@color/grey_light"/>
+
+        <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/grey_light"
+                android:id="@+id/settings_sblrc_cfg_arrow"
+                android:contentDescription="@null"/>
+    </LinearLayout>
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:id="@+id/settings_sblrc_cfg"
+            android:visibility="gone">
+
+    <!-- 位置：上下（Y）调节 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_sblrc_y_label"
+                android:text="距顶部（4dp）"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+
+        <SeekBar
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sb_sblrc_y"
+                android:max="80"
+                android:progress="4"/>
+    </LinearLayout>
+
+    <!-- 位置：左右边距调节 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_sblrc_x_label"
+                android:text="左右边距（16dp）"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+
+        <SeekBar
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sb_sblrc_x"
+                android:max="320"
+                android:progress="176"/>
+    </LinearLayout>
+
+    <!-- 宽度比例 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_sblrc_w_label"
+                android:text="宽度（80%）"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+
+        <SeekBar
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sb_sblrc_width"
+                android:max="70"
+                android:progress="50"/>
+    </LinearLayout>
+
+    <!-- 字号 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_sblrc_f_label"
+                android:text="字号（13sp）"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+
+        <SeekBar
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sb_sblrc_font"
+                android:max="12"
+                android:progress="3"/>
+    </LinearLayout>
+
+    <!-- 颜色 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="文字颜色"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:id="@+id/settings_colors_sblrc">
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FFFFFFFF"
+                    android:tag="sblrc_color_0"
+                    android:contentDescription="@null"/>
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FFFF3A3A"
+                    android:tag="sblrc_color_1"
+                    android:contentDescription="@null"/>
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FF00D0FF"
+                    android:tag="sblrc_color_2"
+                    android:contentDescription="@null"/>
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FF3AE06B"
+                    android:tag="sblrc_color_3"
+                    android:contentDescription="@null"/>
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FFFFC13A"
+                    android:tag="sblrc_color_4"
+                    android:contentDescription="@null"/>
+
+            <View
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="#FFD3A03B"
+                    android:tag="sblrc_color_5"
+                    android:contentDescription="@null"/>
+        </LinearLayout>
+    </LinearLayout>
+    </LinearLayout>
 
     <!-- 关于 -->
     <TextView
@@ -254,7 +523,7 @@
                 android:textColor="@color/grey_light"/>
     </LinearLayout>
 
-    <!-- GitHub 项目地址（点击打开浏览器） -->
+    <!-- GitHub 项目地址（点击展开链接行，点链接才拉起浏览器） -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="44dp"
@@ -269,6 +538,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:src="@drawable/ic_github"
+                android:tint="@color/white"
                 android:contentDescription="@null"/>
 
         <TextView
@@ -285,19 +555,25 @@
                 android:layout_height="16dp"
                 android:src="@drawable/ic_arrow_right"
                 android:tint="@color/grey_light"
+                android:id="@+id/settings_github_arrow"
                 android:contentDescription="@null"/>
     </LinearLayout>
 
+    <!-- 链接行（默认收起，与“配置”同款展开逻辑） -->
     <TextView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="2dp"
-            android:id="@+id/settings_tv_github_url"
+            android:layout_height="44dp"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:id="@+id/settings_item_github_url"
             android:text="https://github.com/starlitme/AndroidMusicPlayer"
-            android:textSize="12sp"
-            android:textColor="@color/grey_light"/>
+            android:textSize="14sp"
+            android:textColor="@color/white"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:visibility="gone"/>
 
     <!-- 滚动到底部留白：最后一项不被屏幕边缘顶着 -->
     <View

@@ -414,7 +414,7 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onPlaybackChanged(boolean playing) {
-        playIv.setImageResource(playing ? R.drawable.ic_notif_pause : R.drawable.ic_notif_play);
+        playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
         // 当前行音浪：播放时跳动、暂停时停住
         if (adapter != null) {
             adapter.setPlaying(playing);
@@ -503,7 +503,7 @@ public class MainActivity extends AppCompatActivity
         if (cover != null) {
             miniCoverIv.setImageBitmap(cover);
         } else {
-            miniCoverIv.setImageResource(R.drawable.ic_default_cover);
+            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
         }
     }
 }

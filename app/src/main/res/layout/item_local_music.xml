@@ -61,22 +61,26 @@
 
             <ImageView
                     android:layout_width="wrap_content"
-                    android:layout_height="10dp"
+                    android:layout_height="12dp"
                     android:id="@+id/item_local_music_quality_icon"
                     android:adjustViewBounds="true"
                     android:src="@drawable/ic_wyy_sq"
                     android:visibility="gone"
                     android:contentDescription="@null"/>
 
+            <!-- 128K/192K 描边胶囊：与官方 HQ/SQ/Hi-Res 徽标同规格对齐——
+                 总高 12dp、左右内距 2dp、圆角 2.5、框线 0.5dp（见 bg_quality_tag_outline），
+                 颜色保持灰系与官方金色区分。
+                 注意：与图标互斥显示（本标签必为行首元素），不设 marginLeft——
+                 左缘与图标行对齐，否则比 HQ 徽标缩进 -->
             <TextView
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="12dp"
                     android:id="@+id/item_local_music_quality_text"
-                    android:layout_marginLeft="3dp"
-                    android:paddingLeft="4dp"
-                    android:paddingRight="4dp"
-                    android:paddingTop="1dp"
-                    android:paddingBottom="1dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:paddingLeft="2dp"
+                    android:paddingRight="2dp"
                     android:textSize="9sp"
                     android:textStyle="bold"
                     android:textColor="@color/grey_light"

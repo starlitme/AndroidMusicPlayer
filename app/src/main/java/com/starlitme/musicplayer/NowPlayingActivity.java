@@ -60,7 +60,7 @@ public class NowPlayingActivity extends AppCompatActivity
     /** 唱片区基准尺寸（dp）：disc_area 为 276dp 方形（唱片+唱臂同层） */
     private static final float DISC_AREA_DP = 276f;
     /** 唱片区顶部留白（dp）：布局 marginTop，不参与缩放，缩放计算时预留 */
-    private static final float DISC_TOP_MARGIN_DP = 70f;
+    private static final float DISC_TOP_MARGIN_DP = 84f;
     /** 唱臂顶端出界量（dp）：armView marginTop=-63，唱臂顶比组顶高 63dp */
     private static final float ARM_OVERHANG_DP = 63f;
 
@@ -135,6 +135,16 @@ public class NowPlayingActivity extends AppCompatActivity
         lrcView.setOnClickListener(pageSwitcher);
         findViewById(R.id.now_playing_switcher).setOnClickListener(pageSwitcher);
 
+        // 方案B：浏览态点"从这行播放"→ 跳到该行时间戳（与进度条拖动共用 seekTo 通道）
+        lrcView.setOnLrcSeekListener(new LrcView.OnLrcSeekListener() {
+            @Override
+            public void onLrcSeek(long timeMs) {
+                if (musicService != null && timeMs >= 0 && timeMs < Integer.MAX_VALUE) {
+                    musicService.seekTo((int) timeMs);
+                }
+            }
+        });
+
         findViewById(R.id.now_playing_iv_last).setOnClickListener(this);
         findViewById(R.id.now_playing_iv_next).setOnClickListener(this);
         findViewById(R.id.now_playing_back).setOnClickListener(this);
@@ -155,10 +165,13 @@ public class NowPlayingActivity extends AppCompatActivity
         tonearmIv.post(new Runnable() {
             @Override
             public void run() {
-                // 素材底座圆盘中心位于 18%/17% 处；底座固定在唱片正上方，臂向右下摆动
-                tonearmIv.setPivotX(tonearmIv.getWidth() * 0.18f);
-                tonearmIv.setPivotY(tonearmIv.getHeight() * 0.17f);
-                tonearmIv.setRotation(-30f); // 初始抬起（针头在唱片外），播放后落臂
+                // 官方唱臂矢量（viewBox 114x174）轴座圆心在 (17, 16.56)，
+                // pivot 取其在视图内的比例位置（视图缩放后比例不变，无需改代码）；
+                // 轴心钉在盘心水平线、盘区上方 57.9dp；臂已缩至 94x144，
+                // 0° = 落针于纹槽带（针头距盘心 ≈101dp，在 87dp 封面外）
+                tonearmIv.setPivotX(tonearmIv.getWidth() * (17f / 114f));
+                tonearmIv.setPivotY(tonearmIv.getHeight() * (16.559f / 174f));
+                tonearmIv.setRotation(-20f); // 初始抬起（针头离开唱片），播放后落臂
             }
         });
 
@@ -231,10 +244,10 @@ public class NowPlayingActivity extends AppCompatActivity
     }
 
     /**
-     * 唱片组响应式缩放：disc_area（唱片+唱臂，含唱臂向上出界 63dp）作为
-     * 一个整体等比缩放——刚体变换保证唱针永远落在唱片上同一相对位置
+     * 唱片组响应式缩放：disc_area（唱片+唱臂，含官方唱臂向上出界 72dp）作为一个
+     * 整体等比缩放——刚体变换保证唱针永远落在唱片上同一相对位置
      * （正常窗口合适的几何，缩到多小都"相对位置一致"），再把唱片顶钉
-     * 在正常位置 70dp：任意窗口下的效果 = 正常窗口整块等比缩小。
+     * 在正常位置 84dp：任意窗口下的效果 = 正常窗口整块等比缩小。
      *
      * 教训（两次返工的根源）：唱臂/唱针钉死 + 只缩唱片是不行的——
      * 唱针位置是刚体几何，唱片缩小时针尖必然漂出盘面（窄窗下尤其
@@ -243,7 +256,7 @@ public class NowPlayingActivity extends AppCompatActivity
     private void setupDiscScale() {
         final float density = getResources().getDisplayMetrics().density;
         final float boxPx = DISC_AREA_DP * density;               // 276dp 组盒
-        final float topMarginPx = DISC_TOP_MARGIN_DP * density;   // 70dp 唱片顶正常位置
+        final float topMarginPx = DISC_TOP_MARGIN_DP * density;   // 84dp 唱片顶正常位置
         final float padPx = 7f * density;                         // 缩放态安全垫
         final float minScale = 0.2f;                              // 极端窗口保底
         final View switcherView = findViewById(R.id.now_playing_switcher);
@@ -355,17 +368,17 @@ public class NowPlayingActivity extends AppCompatActivity
         int res;
         switch (mode) {
             case MusicService.MODE_LOOP:
-                res = R.drawable.ic_mode_loop;
+                res = R.drawable.ic_wyy_loop;
                 break;
             case MusicService.MODE_ONE_LOOP:
-                res = R.drawable.ic_mode_one_loop;
+                res = R.drawable.ic_wyy_singleloop;
                 break;
             case MusicService.MODE_SHUFFLE:
-                res = R.drawable.ic_mode_shuffle;
+                res = R.drawable.ic_wyy_shuffle;
                 break;
             case MusicService.MODE_SEQUENCE:
             default:
-                res = R.drawable.ic_mode_sequence;
+                res = R.drawable.ic_wyy_order;
                 break;
         }
         modeIv.setImageResource(res);
@@ -548,21 +561,21 @@ public class NowPlayingActivity extends AppCompatActivity
     }
 
     private void applyPlaybackState(boolean playing) {
-        playIv.setImageResource(playing ? R.drawable.ic_ring_pause : R.drawable.ic_ring_play);
+        playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
         if (playing) {
             if (discSpin.isStarted()) {
                 discSpin.resume();
             } else {
                 discSpin.start();
             }
-            // 唱臂落下：针头落在唱片右侧黑胶面偏下位置（底座在唱片正上方，臂向右下方摆）
-            tonearmIv.animate().rotation(-10f).setDuration(300).start();
+            // 唱臂落下：官方素材静止即落针姿态，转正到 0°（针头落在盘右外纹槽）
+            tonearmIv.animate().rotation(0f).setDuration(300).start();
         } else {
             if (discSpin.isStarted()) {
                 discSpin.pause();
             }
-            // 唱臂抬起：绕正上方底座摆回右外侧，针头甩出唱片边缘
-            tonearmIv.animate().rotation(-30f).setDuration(300).start();
+            // 唱臂抬起：绕正上方轴座摆向右外，针头甩出唱片边缘
+            tonearmIv.animate().rotation(-20f).setDuration(300).start();
         }
     }
 
@@ -590,7 +603,7 @@ public class NowPlayingActivity extends AppCompatActivity
                 }
             });
         } else {
-            coverIv.setImageResource(R.drawable.ic_default_cover);
+            coverIv.setImageResource(R.drawable.wyy_cover_blank);
             // 无封面：背景必须回默认色（否则一直停留在上一首的取色渐变，直到重进页面）
             rootLayout.setBackgroundResource(R.color.player_bg);
         }

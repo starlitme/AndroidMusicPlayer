@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网易云 webplayer 播放页 · 唱臂（cmd-icon handle，viewBox 0 0 114 174）
+     比例换算自 web 实测内容区 134.9x206px，故 width=135dp/height=206dp 与盘径 337dp 配套
+     说明：原始 SVG 的全画布 clipPath 为全显裁剪，已省略；
+     衬套上的 alpha 遮罩已通过坐标变换烘焙为裁剪路径（见下方注释）；
+     白色圆上的 feDropShadow（模糊 0.552、阴影 α≈0.18）Android 矢量不支持，已省略，视觉影响可忽略；
+     <rect> 已转为等价圆角矩形 pathData；渐变坐标为 userSpaceOnUse 原值 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="135dp"
+    android:height="206dp"
+    android:viewportWidth="114"
+    android:viewportHeight="174">
+
+    <!-- 唱臂轴座外圈：黑底 10% + 白描边 5% -->
+    <path
+        android:fillAlpha="0.1"
+        android:fillColor="#000000"
+        android:strokeAlpha="0.05"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.552"
+        android:pathData="M1.546,16.558A15.454,15.454 0 1 0 32.454,16.558A15.454,15.454 0 1 0 1.546,16.558Z"/>
+
+    <!-- 唱臂杆（白，描边 6.623） -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6.623"
+        android:pathData="M78.665,142.637s-20.72,-18.081 -35.721,-34.604C28.646,85.53 17,16.559 17,16.559"/>
+
+    <!-- 臂杆-臂头连接件（黑 70%） -->
+    <path
+        android:fillAlpha="0.7"
+        android:fillColor="#000000"
+        android:pathData="M71.316,136.199a1.068,1.068 0 0 1 1.508,-0.085l8.425,7.44a1.07,1.07 0 0 1 -1.424,1.593l-8.425,-7.44a1.068,1.068 0 0 1 -0.084,-1.508z"/>
+
+    <!-- 衬套旋转组（绕 79.95,136.405 旋转 40°）：
+         含白色衬套 + 两条 10% 透明度黑色渐变暗纹。
+         原始 SVG 中暗纹由衬套形 mask 裁剪，安卓矢量无 mask，
+         已通过坐标变换将 mask 烘焙为裁剪路径（右缘带衬套同款圆角），
+         渐变端点也已变换到本组子坐标系 -->
+    <group
+        android:pivotX="79.95"
+        android:pivotY="136.405"
+        android:rotation="40">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M82.798,136.405h23.502a2.849,2.849 0 0 1 2.849,2.849v5.697a2.849,2.849 0 0 1 -2.849,2.849h-23.502a2.849,2.849 0 0 1 -2.849,-2.849v-5.697a2.849,2.849 0 0 1 2.849,-2.849Z"/>
+        <path
+            android:fillAlpha="0.1"
+            android:pathData="M91.688,136.405L106.3,136.405A2.849,2.849 0 0 1 109.149,139.254L109.149,144.951A2.849,2.849 0 0 1 106.3,147.8L91.688,147.8Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="127.395"
+                    android:startY="172.422"
+                    android:endX="142.672"
+                    android:endY="159.604"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#03000000"/>
+                    <item android:offset="1" android:color="#FF000000"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillAlpha="0.1"
+            android:pathData="M91.688,136.405L106.3,136.405A2.849,2.849 0 0 1 109.149,139.254L109.149,144.951A2.849,2.849 0 0 1 106.3,147.8L91.688,147.8Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="126.107"
+                    android:startY="155.375"
+                    android:endX="133.746"
+                    android:endY="148.966"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#03000000"/>
+                    <item android:offset="1" android:color="#FF000000"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- 唱头（白） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M92.14,160.046l6.838,-8.15a3.193,3.193 0 0 1 4.496,-0.394l8.149,6.839a3.19,3.19 0 0 1 0.394,4.496l-6.838,8.15a3.192,3.192 0 0 1 -4.497,0.393l-8.15,-6.838a3.191,3.191 0 0 1 -0.393,-4.496z"/>
+
+    <!-- 唱头上的两条黑色细纹（元素透明度 0.3 × 填充透明度 0.3 = 0.09） -->
+    <path
+        android:fillAlpha="0.09"
+        android:fillColor="#000000"
+        android:pathData="M95.081,161.111a0.713,0.713 0 0 1 1.003,-0.088l8.395,6.817a0.711,0.711 0 1 1 -0.915,1.091l-8.396,-6.816a0.713,0.713 0 0 1 -0.087,-1.004zm4.984,-6.055a0.713,0.713 0 0 1 1.003,-0.086l8.397,6.815a0.713,0.713 0 0 1 -0.916,1.091l-8.396,-6.816a0.714,0.714 0 0 1 -0.088,-1.004z"/>
+
+    <!-- 轴座白圆（原带极弱投影，已省略） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8.168,16.559A8.831,8.831 0 1 0 25.83,16.559A8.831,8.831 0 1 0 8.168,16.559Z"/>
+
+    <!-- 轴心圆（竖向浅灰渐变） -->
+    <path android:pathData="M13.687,16.559A3.312,3.312 0 1 0 20.311,16.559A3.312,3.312 0 1 0 13.687,16.559Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="10.376"
+                android:startY="13.247"
+                android:endX="10.376"
+                android:endY="19.87"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFECE7E7"/>
+                <item android:offset="0.471" android:color="#FFD9D9D9"/>
+                <item android:offset="1" android:color="#FFF0EBEB"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

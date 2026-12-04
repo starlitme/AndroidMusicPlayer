@@ -55,14 +55,16 @@
                 android:clipChildren="false"
                 android:id="@+id/now_playing_switcher">
 
-        <!-- 唱片区：旋转载体 = 唱片底图 + 封面，唱臂叠加在外层。
+        <!-- 唱片区：官方 webplayer 三层结构（光晕→黑胶环→封面，盘径 337 实测按 276 等比）。
              注意：必须固定 276x276dp，不能用 wrap_content——压缩窗口下父容器
              的 AT_MOST 约束会把 wrap 外壳裁小（而内部唱片帧仍满尺寸），
-             导致缩放锚点与唱片真实几何脱节、缩小后位置错乱 -->
+             导致缩放锚点与唱片真实几何脱节、缩小后位置错乱。
+             marginTop 84：盘上移 40dp（124 时盘位太低）；臂顶钉在唱片区上方 10dp
+             （= 84 - 74，与臂 marginTop 联动，见下方唱臂注释） -->
         <FrameLayout
                 android:layout_width="276dp"
                 android:layout_height="276dp"
-                android:layout_marginTop="70dp"
+                android:layout_marginTop="84dp"
                 android:layout_gravity="center_horizontal"
                 android:clipChildren="false"
                 android:id="@+id/now_playing_disc_area">
@@ -73,32 +75,47 @@
                     android:layout_gravity="center"
                     android:id="@+id/now_playing_disc">
 
+                <!-- 光晕层（官方 outline.png：半透明灰晕+白色外缘，最底层） -->
                 <ImageView
                         android:layout_width="276dp"
                         android:layout_height="276dp"
-                        android:src="@drawable/ic_disc"
+                        android:src="@drawable/wyy_vinyl_halo"
                         android:contentDescription="@null"/>
 
+                <!-- 黑胶环（官方 disc.png：哑光黑盘+同心纹理+中心镂空） -->
+                <ImageView
+                        android:layout_width="276dp"
+                        android:layout_height="276dp"
+                        android:src="@drawable/wyy_vinyl_disc"
+                        android:contentDescription="@null"/>
+
+                <!-- 专辑封面：官方实测盘径 62.94% 居中（337 基准的 212 → 276 基准的 174） -->
                 <com.google.android.material.imageview.ShapeableImageView
-                        android:layout_width="184dp"
-                        android:layout_height="184dp"
+                        android:layout_width="174dp"
+                        android:layout_height="174dp"
                         android:layout_gravity="center"
                         android:id="@+id/now_playing_cover"
                         android:scaleType="centerCrop"
-                        android:src="@drawable/ic_default_cover"
+                        android:src="@drawable/wyy_cover_blank"
                         app:shapeAppearanceOverlay="@style/CircleImage"
                         android:contentDescription="@null"/>
             </FrameLayout>
 
-            <com.google.android.material.imageview.ShapeableImageView
-                    android:layout_width="85dp"
-                    android:layout_height="153dp"
+            <!-- 官方唱臂矢量（webplayer handle，viewBox 114x174）：
+                 官方等比 111x169 观感偏大，缩至 94x144（≈85%，与替换前旧唱臂视觉块头相当）；
+                 左缘 124 → 轴心 x = 124 + 14 ≈ 138 = 盘心，水平居中不变；
+                 上探 -71.6：轴心 y 钉在盘区上方 57.9dp（-71.6+13.7），固定点纹丝不动、仅臂整体缩小；
+                 rotation 0 = 落针于纹槽带中央（针头距盘心 ≈101dp，在 87dp 封面外），
+                 抬臂 -20°（针头距盘心 150dp 甩出 138dp 盘缘）；
+                 轴座圆心 viewport(17,16.56) → pivot 比例随视图等比（Java 布局后显式设） -->
+            <ImageView
+                    android:layout_width="94dp"
+                    android:layout_height="144dp"
                     android:id="@+id/now_playing_tonearm"
                     android:layout_gravity="top|start"
-                    android:layout_marginStart="123dp"
-                    android:layout_marginTop="-63dp"
-                    android:scaleType="fitXY"
-                    android:src="@drawable/ic_tonearm"
+                    android:layout_marginStart="124dp"
+                    android:layout_marginTop="-71.6dp"
+                    android:src="@drawable/ic_wyy_tonearm"
                     android:contentDescription="@null"/>
         </FrameLayout>
 
@@ -152,21 +169,23 @@
                     android:textColor="#FF9B9B9B"/>
         </LinearLayout>
 
-        <!-- 控制按钮：三主键组居中，两侧模式/列表键对称分居两端 -->
+        <!-- 控制按钮：5 键水平均分布局（两侧 mode/playlist 与中央三主键同层平铺，
+             间隔 weight 均分），大小与垂直位置不变；两端键 32dp、离屏缘 24dp -->
         <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:layout_marginTop="18dp"
                 android:layout_marginBottom="36dp"
+                android:paddingLeft="24dp"
+                android:paddingRight="24dp"
                 android:gravity="center_vertical">
 
             <ImageView
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:id="@+id/now_playing_iv_mode"
-                    android:src="@drawable/ic_mode_sequence"
-                    android:layout_marginLeft="20dp"
+                    android:src="@drawable/ic_wyy_order"
                     android:contentDescription="@null"/>
 
             <Space
@@ -174,35 +193,12 @@
                     android:layout_height="0dp"
                     android:layout_weight="1"/>
 
-            <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                <ImageView
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:id="@+id/now_playing_iv_last"
-                        android:src="@drawable/ic_player_previous"
-                        android:contentDescription="@null"/>
-
-                <ImageView
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
-                        android:id="@+id/now_playing_iv_play"
-                        android:src="@drawable/ic_ring_play"
-                        android:layout_marginLeft="18dp"
-                        android:layout_marginRight="18dp"
-                        android:contentDescription="@null"/>
-
-                <ImageView
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:id="@+id/now_playing_iv_next"
-                        android:src="@drawable/ic_player_next"
-                        android:contentDescription="@null"/>
-            </LinearLayout>
+            <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:id="@+id/now_playing_iv_last"
+                    android:src="@drawable/ic_wyy_prev"
+                    android:contentDescription="@null"/>
 
             <Space
                     android:layout_width="0dp"
@@ -210,11 +206,34 @@
                     android:layout_weight="1"/>
 
             <ImageView
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="58dp"
+                    android:layout_height="58dp"
+                    android:id="@+id/now_playing_iv_play"
+                    android:src="@drawable/ic_wyy_play"
+                    android:contentDescription="@null"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:id="@+id/now_playing_iv_next"
+                    android:src="@drawable/ic_wyy_next"
+                    android:contentDescription="@null"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:id="@+id/now_playing_iv_playlist"
-                    android:src="@drawable/ic_playlist"
-                    android:layout_marginRight="20dp"
+                    android:src="@drawable/ic_wyy_playlist"
                     android:contentDescription="@null"/>
         </LinearLayout>
     </LinearLayout>

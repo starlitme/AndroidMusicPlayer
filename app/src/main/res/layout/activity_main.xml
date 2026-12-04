@@ -127,24 +127,24 @@
             android:paddingLeft="10dp"
             android:paddingRight="10dp">
 
-        <!-- 迷你黑胶：唱片+居中封面（旋转），唱臂已取消 -->
+        <!-- 迷你黑胶：官方 webplayer 底图 60dp 版等比缩至 52dp（封面 66.7% 居中，旋转），唱臂已取消 -->
         <FrameLayout
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:id="@+id/local_music_mini_vinyl">
 
             <ImageView
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:src="@drawable/ic_disc"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:src="@drawable/wyy_mini_vinyl_disc"
                     android:contentDescription="@null"/>
 
             <com.google.android.material.imageview.ShapeableImageView
-                    android:layout_width="23dp"
-                    android:layout_height="23dp"
+                    android:layout_width="34.7dp"
+                    android:layout_height="34.7dp"
                     android:layout_gravity="center"
                     android:id="@+id/local_music_mini_cover"
-                    android:src="@drawable/ic_default_cover"
+                    android:src="@drawable/wyy_cover_blank"
                     android:scaleType="centerCrop"
                     app:shapeAppearanceOverlay="@style/CircleImage"
                     android:contentDescription="@null"/>
@@ -180,22 +180,23 @@
 
                 <ImageView
                         android:layout_width="wrap_content"
-                        android:layout_height="11dp"
+                        android:layout_height="12dp"
                         android:id="@+id/local_music_quality_icon"
                         android:adjustViewBounds="true"
                         android:src="@drawable/ic_wyy_sq"
                         android:visibility="gone"
                         android:contentDescription="@null"/>
 
+                <!-- 128K/192K 描边胶囊：与官方徽标同规格（12dp 高/2dp 内距/2.5 圆角/0.5 框线）；
+                     与图标互斥显示必为行首，无 marginLeft 与图标左缘对齐 -->
                 <TextView
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_height="12dp"
                         android:id="@+id/local_music_quality_text"
-                        android:layout_marginLeft="3dp"
-                        android:paddingLeft="4dp"
-                        android:paddingRight="4dp"
-                        android:paddingTop="1dp"
-                        android:paddingBottom="1dp"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:paddingLeft="2dp"
+                        android:paddingRight="2dp"
                         android:textSize="9sp"
                         android:textStyle="bold"
                         android:textColor="@color/grey_light"
@@ -222,7 +223,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:id="@+id/local_music_bottom_iv_last"
-                android:src="@drawable/ic_notif_previous"
+                android:src="@drawable/ic_wyy_prev"
                 android:tint="@color/white"
                 android:padding="5dp"
                 android:layout_marginRight="12dp"
@@ -232,7 +233,7 @@
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:id="@+id/local_music_bottom_iv_play"
-                android:src="@drawable/ic_notif_play"
+                android:src="@drawable/ic_wyy_play"
                 android:tint="@color/white"
                 android:padding="5dp"
                 android:contentDescription="@null"/>
@@ -241,7 +242,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:id="@+id/local_music_bottom_iv_next"
-                android:src="@drawable/ic_notif_next"
+                android:src="@drawable/ic_wyy_next"
                 android:tint="@color/white"
                 android:padding="5dp"
                 android:layout_marginLeft="12dp"
