@@ -1,0 +1,21 @@
+<!-- 分组页图标：文件夹（Material folder 规格补绘：简化梯形翻盖+矩形本体） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 翻盖：左上凸起的梯形（描边风） -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M3.6,8.2 L3.6,6.6 Q3.6,5.4 4.8,5.4 L9.2,5.4 L11.2,7.6 L19.2,7.6 Q20.4,7.6 20.4,8.8 L20.4,9.6"/>
+    <!-- 本体：圆角矩形（描边风，底到 18.6） -->
+    <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.6"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000"
+            android:pathData="M3.6,9.6 L20.4,9.6 L20.4,17.4 Q20.4,18.6 19.2,18.6 L4.8,18.6 Q3.6,18.6 3.6,17.4 Z"/>
+</vector>

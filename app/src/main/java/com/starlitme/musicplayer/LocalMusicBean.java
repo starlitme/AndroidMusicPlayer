@@ -12,6 +12,16 @@ public class LocalMusicBean {
     private String uri;
     /** 音质标签：无损 / 320K / 192K / 128K（按扩展名+平均码率推算） */
     private String quality;
+    /** 添加时间（epoch 秒，MediaStore.DATE_ADDED）：列表“按时间排序”用；旧数据为 0 */
+    private long dateAddedSec;
+
+    public long getDateAddedSec() {
+        return dateAddedSec;
+    }
+
+    public void setDateAddedSec(long dateAddedSec) {
+        this.dateAddedSec = dateAddedSec;
+    }
 
     public LocalMusicBean() {
     }

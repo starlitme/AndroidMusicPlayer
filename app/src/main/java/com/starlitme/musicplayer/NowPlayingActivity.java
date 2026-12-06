@@ -17,7 +17,7 @@ import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -246,8 +246,9 @@ public class NowPlayingActivity extends AppCompatActivity
     /**
      * 唱片组响应式缩放：disc_area（唱片+唱臂，含官方唱臂向上出界 72dp）作为一个
      * 整体等比缩放——刚体变换保证唱针永远落在唱片上同一相对位置
-     * （正常窗口合适的几何，缩到多小都"相对位置一致"），再把唱片顶钉
-     * 在正常位置 84dp：任意窗口下的效果 = 正常窗口整块等比缩小。
+     * （正常窗口合适的几何，缩到多小都"相对位置一致"），唱片顶再按等比原则
+     * 钉在 84×scale（上边距随组一起收缩）：任意窗口下的效果 = 正常窗口整块等比缩小，
+     * 小窗时组顶贴住歌手行（固定 84dp 会离歌手行越来越远）。
      *
      * 教训（两次返工的根源）：唱臂/唱针钉死 + 只缩唱片是不行的——
      * 唱针位置是刚体几何，唱片缩小时针尖必然漂出盘面（窄窗下尤其
@@ -268,7 +269,7 @@ public class NowPlayingActivity extends AppCompatActivity
                 if (availW <= 0 || availH <= 0 || discView.getWidth() <= 0) {
                     return;
                 }
-                // 缩放比：高度按"唱片顶钉 70dp 后剩余空间容纳唱片盒"，
+                // 缩放比：高度按扣除顶距与底垫后的剩余空间容纳唱片盒，
                 // 宽度按扣除左右垫后的可用宽；正常窗口两者 ≥1 取 1（零改动）
                 float byHeight = (availH - topMarginPx - padPx) / boxPx;
                 float byWidth = (availW - 2 * padPx) / boxPx;
@@ -281,8 +282,9 @@ public class NowPlayingActivity extends AppCompatActivity
                 // 窗口会被裁小，其半高≠唱片真实中心，上版 ty 错位的根源
                 float pivotPy = discView.getTop() + discView.getHeight() / 2f;
                 float pivotPx = discView.getLeft() + discView.getWidth() / 2f;
-                // 平移量候选一：唱片顶（唱片帧局部 y=0）钉在 70dp
-                float tyTopPin = topMarginPx - (topMarginPx + pivotPy - pivotPy * scale);
+                // 平移量候选一：唱片顶（唱片帧局部 y=0）按等比钉在 84×scale——
+                // 上边距随组一起缩小，小窗下组顶贴住歌手行；正常窗口 scale=1 即 84dp 不变
+                float tyTopPin = topMarginPx * scale - (topMarginPx + pivotPy - pivotPy * scale);
                 // 平移量候选二：唱片底（=盒底）钉在 availH-7dp（极端矮窗防溢出）
                 float tyBottomPin = (availH - padPx)
                         - (topMarginPx + pivotPy + (boxPx - pivotPy) * scale);
@@ -332,7 +334,7 @@ public class NowPlayingActivity extends AppCompatActivity
                 musicService.next();
                 break;
             case R.id.now_playing_back:
-                finish();
+                goBack();
                 break;
             case R.id.now_playing_iv_mode:
                 musicService.cyclePlayMode();
@@ -343,6 +345,21 @@ public class NowPlayingActivity extends AppCompatActivity
             default:
                 break;
         }
+    }
+
+    /** 返回：常规 finish；通知栏冷启动进入时本页即栈底（无上级可回），
+     *  兜底打开主页，避免返回直接闪退桌面 */
+    private void goBack() {
+        if (isTaskRoot()) {
+            startActivity(new Intent(this, MainActivity.class));
+        }
+        finish();
+    }
+
+    /** 系统返回键/手势与标题栏返回键行为一致 */
+    @Override
+    public void onBackPressed() {
+        goBack();
     }
 
     // ==================== Service 回调 ====================
@@ -476,85 +493,11 @@ public class NowPlayingActivity extends AppCompatActivity
 
     // ==================== 播放列表弹窗 ====================
 
-    /** 底部弹出播放列表（网易云风格），点行直接点播，点外部关闭 */
+    /** 播放列表浮层：PlaylistPopup 共享组件（圆角卡片，队列序+× 移除），播放页与主页复用 */
     private void showPlaylistPopup() {
-        if (musicService == null) {
-            return;
-        }
-        final java.util.List<LocalMusicBean> list = musicService.getMusicList();
-        if (list.isEmpty()) {
-            return;
-        }
-        int cur = musicService.getCurrentPlayPosition();
-
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xFF33333A);
-
-        TextView title = new TextView(this);
-        title.setText("播放列表（" + list.size() + "）");
-        title.setTextColor(0xFFB4B4B4);
-        title.setTextSize(14);
-        title.setPadding(dp(20), dp(14), dp(20), dp(10));
-        panel.addView(title);
-
-        ListView lv = new ListView(this);
-        lv.setDivider(null);
-        lv.setPadding(0, 0, 0, dp(10));
-        ArrayAdapter<String> ad = new ArrayAdapter<String>(this,
-                android.R.layout.simple_list_item_1, android.R.id.text1, titles(list)) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                TextView tv = (TextView) v.findViewById(android.R.id.text1);
-                tv.setTextSize(15);
-                tv.setSingleLine(true);
-                tv.setPadding(dp(20), dp(11), dp(20), dp(11));
-                tv.setTextColor(position == cur ? 0xFFEC4141 : 0xFFF2F2F2);
-                return v;
-            }
-        };
-        lv.setAdapter(ad);
-        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                musicService.play(position);
-                playlistPopup.dismiss();
-            }
-        });
-        panel.addView(lv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        playlistPopup = new PopupWindow(panel,
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(420), true);
-        playlistPopup.setBackgroundDrawable(new GradientDrawable());
-        playlistPopup.showAtLocation(rootLayout, Gravity.BOTTOM, 0, 0);
-        // 当前曲目滚动到可视区
-        if (cur >= 3) {
-            lv.setSelection(cur - 3);
-        }
-        // 背景变暗，关闭恢复
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.dimAmount = 0.4f;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        getWindow().setAttributes(lp);
-        playlistPopup.setOnDismissListener(new PopupWindow.OnDismissListener() {
-            @Override
-            public void onDismiss() {
-                WindowManager.LayoutParams l2 = getWindow().getAttributes();
-                l2.dimAmount = 0f;
-                getWindow().setAttributes(l2);
-            }
-        });
+        PlaylistPopup.show(this, musicService);
     }
 
-    private java.util.List<String> titles(java.util.List<LocalMusicBean> list) {
-        java.util.List<String> r = new java.util.ArrayList<>();
-        for (LocalMusicBean b : list) {
-            r.add(b.getSong() + " - " + b.getSinger());
-        }
-        return r;
-    }
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);

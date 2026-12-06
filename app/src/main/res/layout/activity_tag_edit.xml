@@ -1,0 +1,406 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 标签编辑页：标题栏（返回 | 歌曲信息 | 保存）+ 滚动表单（封面/文本字段/歌词）。
+     风格与设置页一致（black_light 底 + white 正文 + grey_light 辅文） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:fitsSystemWindows="true"
+        android:background="@color/black_light">
+
+    <!-- 标题栏 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/black"
+            android:paddingLeft="10dp"
+            android:paddingRight="16dp">
+
+        <ImageView
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/back_icon"
+                android:padding="6dp"
+                android:contentDescription="@null"
+                android:id="@+id/tagedit_back"/>
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="6dp"
+                android:text="歌曲信息"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:text="保存"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/neteas_red"
+                android:paddingLeft="12dp"
+                android:id="@+id/tagedit_save"/>
+    </LinearLayout>
+
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"/>
+
+    <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="28dp">
+
+            <!-- 文件信息行（改的是哪个文件） -->
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginTop="10dp"
+                    android:singleLine="true"
+                    android:ellipsize="middle"
+                    android:textSize="12sp"
+                    android:textColor="@color/grey_light"
+                    android:id="@+id/tagedit_file"/>
+
+            <!-- 封面块：预览 + 操作按钮 + 状态说明 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp"
+                    android:layout_marginTop="14dp">
+
+                <ImageView
+                        android:layout_width="100dp"
+                        android:layout_height="100dp"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/wyy_cover_blank"
+                        android:background="@drawable/search_box_bg"
+                        android:contentDescription="@null"
+                        android:id="@+id/tagedit_cover"/>
+
+                <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginLeft="18dp">
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="封面"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/white"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:text="从相册选择封面"
+                            android:textSize="13sp"
+                            android:textColor="@color/neteas_red"
+                            android:background="?attr/selectableItemBackground"
+                            android:id="@+id/tagedit_cover_pick"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:gravity="center_vertical"
+                            android:text="移除封面"
+                            android:textSize="13sp"
+                            android:textColor="@color/grey_light"
+                            android:background="?attr/selectableItemBackground"
+                            android:id="@+id/tagedit_cover_del"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textSize="12sp"
+                            android:textColor="@color/grey_light"
+                            android:id="@+id/tagedit_cover_status"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginTop="18dp"
+                    android:background="@color/divider"/>
+
+            <!-- 文本字段行：标签 | 输入框（六行同构） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="歌名"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="歌名"
+                        android:id="@+id/tagedit_title"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="歌手"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="歌手"
+                        android:id="@+id/tagedit_artist"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="专辑"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="专辑"
+                        android:id="@+id/tagedit_album"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="年份"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:inputType="number"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="年份，如 2024"
+                        android:id="@+id/tagedit_year"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="音轨"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:inputType="number"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="音轨号，如 3 或 3/12"
+                        android:id="@+id/tagedit_track"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:text="流派"
+                        android:textSize="14sp"
+                        android:textColor="@color/grey_light"/>
+
+                <EditText
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:textColorHint="@color/grey_light"
+                        android:hint="流派，如 流行"
+                        android:id="@+id/tagedit_genre"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:background="@color/divider"/>
+
+            <!-- 歌词块：仅写入文件内嵌（MP3=USLT / FLAC=LYRICS），不生成外置 .lrc -->
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginTop="16dp"
+                    android:text="歌词（内嵌）"
+                    android:textSize="14sp"
+                    android:textColor="@color/grey_light"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginTop="2dp"
+                    android:text="仅写入音频文件内嵌标签，不生成或修改 .lrc 文件"
+                    android:textSize="12sp"
+                    android:textColor="@color/grey_light"/>
+
+            <EditText
+                    android:layout_width="match_parent"
+                    android:layout_height="160dp"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginTop="10dp"
+                    android:gravity="top"
+                    android:padding="12dp"
+                    android:textSize="13sp"
+                    android:inputType="textMultiLine"
+                    android:background="@drawable/search_box_bg"
+                    android:textColor="@color/white"
+                    android:textColorHint="@color/grey_light"
+                    android:hint="粘贴或编辑歌词正文（可含时间轴）"
+                    android:id="@+id/tagedit_lyrics"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

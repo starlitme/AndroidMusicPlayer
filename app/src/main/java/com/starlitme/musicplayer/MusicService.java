@@ -45,6 +45,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,6 +81,8 @@ public class MusicService extends Service {
     public static final String PREFS_NAME = "music_settings";
     /** 与其他应用同时播放（默认关）：开=不请求/不响应音频焦点，两个应用可同时出声 */
     public static final String KEY_MIX_AUDIO = "mix_audio";
+    /** 文件夹过滤（StringSet，存被隐藏目录的绝对路径；设置页勾选=显示，未勾选=隐藏） */
+    public static final String KEY_EXCLUDED_DIRS = "excluded_dirs";
     public static final String KEY_MIN_DURATION_SEC = "min_duration_sec";
     /** 上次播放曲目的稳定凭据（uri 优先），用于冷启动恢复 */
     public static final String KEY_LAST_TRACK_PATH = "last_track_path";
@@ -133,13 +136,25 @@ public class MusicService extends Service {
     private BroadcastReceiver noisyReceiver;
     private final List<LocalMusicBean> musicList = new ArrayList<>();
     private boolean listLoaded = false;
-    /** -1 表示尚未选中任何曲目 */
+    /** -1 表示尚未选中任何曲目（musicList 索引，纯 UI 高亮/展示用；
+     *  “下一首播放/添加至播放列表”只重排 playQueue，musicList 永远媒体库序） */
     private int currentPlayPosition = -1;
+    /** 播放队列：与 musicList 同元素但顺序可重排（下一首/末尾定制）。
+     *  null=从未定制（与 musicList 同序），首次重排时惰性初始化为全量副本 */
+    private List<LocalMusicBean> playQueue = null;
+    /** 当前播放在 playQueue 中的索引（queue 未初始化时无意义） */
+    private int queueIndex = -1;
+    /** 播放队列持久化键（SP：队列 stableKey 的 JSON 序列）。空串=无定制记录 */
+    public static final String KEY_QUEUE_ORDER = "queue_order_json";
+    /** 标签编辑入口开关（三点菜单第三项「音乐标签」显示与否），默认关 */
+    public static final String KEY_TAG_EDIT_ENABLED = "tag_edit_enabled";
+    /** 标签编辑 SAF 目录授权（music 目录树 uri 串，ACTION_OPEN_DOCUMENT_TREE 持久化） */
+    public static final String KEY_TAG_TREE_URI = "tag_tree_uri";
     /** 暂停时记录的进度，恢复播放时 seekTo 回去 */
     private int pausePositionInSong = 0;
     private boolean inForeground = false;
-    /** 随机模式已播历史（避免整轮内重复） */
-    private List<Integer> shuffleHistory;
+    /** 随机模式已播历史（bean 引用集合，整轮内不重复；重排/重扫作废） */
+    private List<LocalMusicBean> shuffleHistory;
 
     /** 当前曲目的专辑封面（从歌曲文件内嵌图提取），无则为 null */
     private Bitmap currentCover;
@@ -151,6 +166,9 @@ public class MusicService extends Service {
     /** 会话保活刷新周期：系统媒体通知进度由 PlaybackState 外推渲染，
      *  任何一次“位置被钉死”的坏状态都会永久卡住通知；播放期间周期回写真实位置自愈 */
     private static final long SESSION_REFRESH_MS = 1000L;
+    /** 状态栏歌词换行检查节拍：200ms（1s 节拍下换行平均迟到 500ms/最坏 1s，
+     *  200ms 降到 100/200ms，唱词显示感知阈值内；仅查表比较，无变化不发广播） */
+    private static final long LRC_REFRESH_MS = 200L;
 
     // ==================== 状态栏歌词（服务端数据源） ====================
 
@@ -176,14 +194,26 @@ public class MusicService extends Service {
     };
 
     /** 周期回写真实播放状态（仅在播放中自循环；停止/暂停自然停）。
-     *  同一节拍顺带推进状态栏歌词行（每秒一次对单行歌词粒度足够）。 */
+     *  只管 MediaSession 进度刻度（1s 对系统进度条足够），歌词行推进在 lrcRefresh。 */
     private final Runnable sessionRefresh = new Runnable() {
         @Override
         public void run() {
             if (player != null && player.isPlaying()) {
                 updateSessionPlaybackState();
-                pushStatusbarLyricIfChanged();
                 mainHandler.postDelayed(this, SESSION_REFRESH_MS);
+            }
+        }
+    };
+
+    /** 状态栏歌词换行检查：独立高频节拍（200ms），平均迟到 500ms→100ms。
+     *  与 sessionRefresh 同生命周期（scheduleSessionRefresh 统一挂/摘）；
+     *  行没变不发广播，开销只是一次数组二分查找。 */
+    private final Runnable lrcRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && player.isPlaying()) {
+                pushStatusbarLyricIfChanged();
+                mainHandler.postDelayed(this, LRC_REFRESH_MS);
             }
         }
     };
@@ -236,6 +266,10 @@ public class MusicService extends Service {
                     // 改为 250ms 延迟快照（状态已稳定）+ 会话保活周期自愈
                     mainHandler.removeCallbacks(sessionRefresh);
                     mainHandler.postDelayed(sessionRefresh, 250);
+                    // 歌词节拍同样先摘后挂：重播瞬间位置未稳定，旧节拍若在此间
+                    // 触发会按“上轮末尾位置”推错行
+                    mainHandler.removeCallbacks(lrcRefresh);
+                    mainHandler.postDelayed(lrcRefresh, 250);
                     // 悬浮歌词：重播后进度归零、当前句退回前奏，同样延后 250ms
                     // 采样同步（避开重播瞬间位置未稳定的竞态；服务已销毁则跳过）
                     mainHandler.postDelayed(new Runnable() {
@@ -248,7 +282,7 @@ public class MusicService extends Service {
                     }, 250);
                     return;
                 }
-                if (playMode == MODE_SEQUENCE && currentPlayPosition == musicList.size() - 1) {
+                if (playMode == MODE_SEQUENCE && isAtQueueEnd()) {
                     // 顺序模式：末尾停住，按钮态要回到"播放"，进度定格
                     updateSessionPlaybackState();
                     updateNotification();
@@ -478,6 +512,7 @@ public class MusicService extends Service {
         listLoaded = true;
         loadLocalMusicData();
         restorePlayMode();
+        restoreQueueOrder(); // 恢复上次定制的播放队列顺序
         notifyListLoaded();
         restoreLastTrack();
     }
@@ -517,7 +552,7 @@ public class MusicService extends Service {
             e.printStackTrace();
             return;
         }
-        currentPlayPosition = position;
+        locateInQueue(musicBean); // 队列同步定位（与播放路径同语义）
         pausePositionInSong = 0;
         saveLastTrack(musicBean);
         extractCoverAsync(musicBean);
@@ -554,14 +589,41 @@ public class MusicService extends Service {
         if (cursor == null) {
             return;
         }
+        // 文件夹过滤（StringSet 只读引用不可变，循环外取一次）
+        Set<String> excludedDirs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getStringSet(KEY_EXCLUDED_DIRS, null);
+        // 第一遍：聚合所有含音乐（过时长线）的直接目录集合——勾选状态按
+        // “目录链上从深到浅第一个列表目录”判定，需要全集在手
+        Set<String> mediaDirs = new java.util.HashSet<>();
+        Cursor dirCursor = resolver.query(storeUri,
+                new String[]{MediaStore.Audio.Media.DATA},
+                MediaStore.Audio.Media.DURATION + " >= ?",
+                new String[]{String.valueOf(minMs)}, null);
+        if (dirCursor != null) {
+            while (dirCursor.moveToNext()) {
+                String p = dirCursor.getString(0);
+                if (p == null) {
+                    continue;
+                }
+                int slash = p.lastIndexOf('/');
+                if (slash > 0) {
+                    mediaDirs.add(p.substring(0, slash));
+                }
+            }
+            dirCursor.close();
+        }
         int id = 0;
         while (cursor.moveToNext()) {
+            String path = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.DATA));
+            // 先过滤再计序号：被隐藏目录（含子目录）的音频跳过且不占行号
+            if (!isDirVisible(excludedDirs, mediaDirs, path)) {
+                continue;
+            }
             String song = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.TITLE));
             String singer = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST));
             String album = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM));
             id++;
             String sid = String.valueOf(id);
-            String path = cursor.getString(cursor.getColumnIndex(MediaStore.Audio.Media.DATA));
             long mediaId = cursor.getLong(cursor.getColumnIndex(MediaStore.Audio.Media._ID));
             // 稳定播放凭据：content://，DATA 列废弃后的可靠引用
             String contentUri = android.net.Uri.withAppendedPath(
@@ -576,9 +638,44 @@ public class MusicService extends Service {
             } catch (Exception ignored) {
             }
             bean.setQuality(computeQuality(path, size, duration));
+            try {
+                // 添加时间（秒）：列表按时间排序用
+                bean.setDateAddedSec(cursor.getLong(
+                        cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)));
+            } catch (Exception ignored) {
+            }
             musicList.add(bean);
         }
         cursor.close();
+    }
+
+    /** 歌曲是否显示（白名单语义，勾选子目录可覆盖父目录的排除）：
+     *  从歌曲的直接目录沿父链向上，命中“用户可操作的目录”（当前含音乐目录 ∪ 排除集）
+     *  中的第一个即定生死——在排除集=隐藏，不在=显示（=被勾选）。
+     *  例：勾选 Download/netease/...，未勾选 Download → 歌曲链上先命中
+     *  Download/netease/...（勾选）→ 显示；反之勾 Download 未勾子目录 → 命中
+     *  子目录（排除）→ 隐藏。修复“父目录连坐勾选的子目录”。 */
+    private static boolean isDirVisible(Set<String> excludedDirs, Set<String> mediaDirs, String path) {
+        if (path == null || path.isEmpty()) {
+            return true;
+        }
+        int slash = path.lastIndexOf('/');
+        String dir = slash > 0 ? path.substring(0, slash) : null;
+        int guard = 0;
+        while (dir != null && guard++ < 32) { // 链最长 32 级防御
+            if (excludedDirs != null && excludedDirs.contains(dir)) {
+                return false; // 链上第一个用户操作过的目录被勾掉 → 隐藏
+            }
+            if (mediaDirs.contains(dir)) {
+                return true; // 列表目录且被勾选（不在排除集）→ 显示
+            }
+            int up = dir.lastIndexOf('/');
+            if (up <= 0) {
+                break;
+            }
+            dir = dir.substring(0, up);
+        }
+        return true; // 链上无任何用户操作过的目录 → 未被过滤，默认显示
     }
 
     /** 音质推算：无损扩展名直接判无损（再解析文件头分 Hi-Res / SQ）；否则按 平均码率=大小*8/时长(kbps) 分档 */
@@ -710,6 +807,9 @@ public class MusicService extends Service {
         }
         currentPlayPosition = newPos;
         shuffleHistory = null; // 列表变动后随机历史作废
+        if (playQueue != null) {
+            relinkQueueAfterRescan();
+        }
         if (newPos == -1 && player.isPlaying()) {
             // 正在播放的曲目不在新列表中，停止播放
             player.pause();
@@ -722,14 +822,239 @@ public class MusicService extends Service {
         notifyTrackChanged();
     }
 
+    /** 重扫后队列重链：按 stableKey 把旧队列元素映射到新 musicList 的 bean
+     *  （旧引用已失效），被过滤掉的剔除、新出现的曲目尾部追加、当前曲重定位。
+     *  队列定制序保留（重链后落盘同步持久化记录） */
+    private void relinkQueueAfterRescan() {
+        List<LocalMusicBean> oldQueue = playQueue;
+        playQueue = new ArrayList<>();
+        java.util.Map<String, LocalMusicBean> byKey = new java.util.HashMap<>();
+        for (LocalMusicBean b : musicList) {
+            byKey.put(b.getStableKey(), b);
+        }
+        for (LocalMusicBean old : oldQueue) {
+            LocalMusicBean fresh = byKey.remove(old.getStableKey());
+            if (fresh != null) {
+                playQueue.add(fresh); // 保序保留
+            }
+        }
+        // 新扫描出的、队列里没有的曲目按库序补到队列尾（byKey 剩余即未入队，
+        // 用同引用判定避免 containsValue 的 O(n²)）
+        for (LocalMusicBean b : musicList) {
+            if (byKey.get(b.getStableKey()) == b) {
+                playQueue.add(b);
+            }
+        }
+        LocalMusicBean cur = currentTrackOrNull();
+        queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
+        saveQueueOrder(); // 重链结果即最新定制状态，落盘
+    }
+
+    /** 「下一首播放」：libPosition 曲目移入播放队列当前位置之后（不改变首页列表顺序）。
+     *  返回 false：正在播放该曲目（插队无意义）或列表无效。
+     *  队列变动即落盘，重启后按记录恢复定制的顺序 */
+    public boolean playNextAt(int libPosition) {
+        if (libPosition < 0 || libPosition >= musicList.size()) {
+            return false;
+        }
+        LocalMusicBean bean = musicList.get(libPosition);
+        LocalMusicBean cur = currentTrackOrNull();
+        if (bean == cur) {
+            return false; // 正在播放这首
+        }
+        ensureQueue();
+        playQueue.remove(bean); // remove(Object) 引用比较定位，cur 的队列位置不受影响
+        int at = cur == null ? 0 : playQueue.indexOf(cur) + 1;
+        playQueue.add(at, bean);
+        queueIndex = cur == null ? 0 : playQueue.indexOf(cur);
+        shuffleHistory = null; // 队列重排，随机历史作废
+        saveQueueOrder(); // 持久化
+        return true; // 播放曲目与首页列表都没变：不发 notify，UI 无需刷新
+    }
+
+    /** 「添加至播放列表」：libPosition 曲目移到播放队列末尾（排到最后播，首页顺序不变）。
+     *  返回 false：已在队列末尾或列表无效 */
+    public boolean moveToQueueEnd(int libPosition) {
+        if (libPosition < 0 || libPosition >= musicList.size()) {
+            return false;
+        }
+        LocalMusicBean bean = musicList.get(libPosition);
+        ensureQueue();
+        if (playQueue.get(playQueue.size() - 1) == bean) {
+            return false; // 已在末尾
+        }
+        playQueue.remove(bean);
+        playQueue.add(bean);
+        LocalMusicBean cur = currentTrackOrNull();
+        queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
+        shuffleHistory = null;
+        saveQueueOrder(); // 持久化
+        return true;
+    }
+
+    /** 当前播放曲目引用（未选中为 null） */
+    private LocalMusicBean currentTrackOrNull() {
+        return currentPlayPosition >= 0 && currentPlayPosition < musicList.size()
+                ? musicList.get(currentPlayPosition) : null;
+    }
+
+    /** 播放列表（播放队列）给 UI 的访问口：确保队列已初始化，返回队列引用（仅主线程使用） */
+    public List<LocalMusicBean> getPlayQueue() {
+        ensureQueue();
+        return playQueue;
+    }
+
+    /** 当前曲目在队列中的索引（-1 未选中），播放列表面板红字/滚动定位用 */
+    public int getQueueIndex() {
+        return queueIndex;
+    }
+
+    /** 点播播放队列中指定位置的曲目（播放列表面板点行入口，队列序与首页序解耦后专用） */
+    public void playQueueAt(int queuePos) {
+        ensureQueue();
+        if (queuePos < 0 || queuePos >= playQueue.size()) {
+            return;
+        }
+        playBean(playQueue.get(queuePos));
+    }
+
+    /** 从播放队列移除曲目（播放列表 × 按钮）。首页列表不受影响。
+     *  移除正在播放的曲：接播队列原位置下一首；队列只剩它时轻量停播（不销毁服务）。
+     *  返回 false：不在队列中 */
+    public boolean removeFromQueue(LocalMusicBean bean) {
+        if (bean == null) {
+            return false;
+        }
+        ensureQueue();
+        int idx = playQueue.indexOf(bean);
+        if (idx < 0) {
+            return false;
+        }
+        playQueue.remove(idx);
+        if (shuffleHistory != null) {
+            shuffleHistory.remove(bean); // 轮次统计不含已移除曲
+        }
+        saveQueueOrder(); // 移除即最新队列状态，落盘（清空到零则记 []）；后续接播/停播不再改队列
+        if (bean == currentTrackOrNull()) {
+            if (playQueue.isEmpty()) {
+                // 队列清空：停播但不销毁服务（面板仍在交互，防 binder 失效崩溃）
+                if (player.isPlaying()) {
+                    player.pause();
+                }
+                pausePositionInSong = 0;
+                abandonFocus();
+                currentPlayPosition = -1;
+                queueIndex = -1;
+                updateSessionPlaybackState();
+                updateNotification();
+                notifyPlaybackChanged();
+                notifyTrackChanged();
+                sendSbLrcState(false, "");
+                return true;
+            }
+            // 接播原位置那首（原下一首；移除的是队尾则 clamp 到新队尾）
+            playBean(playQueue.get(Math.min(idx, playQueue.size() - 1)));
+            return true;
+        }
+        LocalMusicBean cur = currentTrackOrNull();
+        queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
+        return true;
+    }
+
     // ==================== 播放控制 ====================
 
-    /** 从指定位置开始播放（点击列表项、上一首、下一首的统一入口） */
+    /** 队列持久化：把当前队列的 stableKey 序列写 SP（JSON 数组）。
+     *  调用点：队列每次变动（重排/移除/入队/重链）后 */
+    private void saveQueueOrder() {
+        if (playQueue == null) {
+            return; // 未定制不落盘（保留空/旧记录之外的状态）
+        }
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (LocalMusicBean b : playQueue) {
+            arr.put(b.getStableKey());
+        }
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(KEY_QUEUE_ORDER, arr.toString()).apply();
+    }
+
+    /** 队列持久化：musicList 初载完成后调用——按记录的 key 序列重排队列。
+     *  无记录=从未定制，不建队列（保持 null 直通，行为与旧版一致）；
+     *  空数组记录=上次主动清空队列，恢复为空；
+     *  有记录则先建全量副本再按序列重排：记录里的按序放前（key 失效跳过），
+     *  未记录的（新扫描曲目）按库序补尾。当前播放曲目重定位。 */
+    private void restoreQueueOrder() {
+        String json = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getString(KEY_QUEUE_ORDER, null);
+        if (json == null || json.isEmpty()) {
+            return;
+        }
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(json);
+            ensureQueue();
+            if (arr.length() == 0) {
+                // 上次把队列清空到零：保持空（不做全量重建），点播任意曲会重新入队
+                playQueue.clear();
+                queueIndex = -1;
+                return;
+            }
+            if (playQueue.size() <= 1) {
+                return;
+            }
+            List<LocalMusicBean> newOrder = new ArrayList<>(playQueue.size());
+            java.util.Map<String, LocalMusicBean> byKey = new java.util.HashMap<>();
+            for (LocalMusicBean b : playQueue) {
+                byKey.put(b.getStableKey(), b);
+            }
+            // 1) 记录顺序在前（key 失效=文件已删/被过滤，跳过）
+            for (int i = 0; i < arr.length(); i++) {
+                LocalMusicBean hit = byKey.remove(arr.optString(i));
+                if (hit != null) {
+                    newOrder.add(hit);
+                }
+            }
+            // 未记录的新曲按库序补尾（byKey 剩余的）
+            for (LocalMusicBean b : playQueue) {
+                if (byKey.get(b.getStableKey()) == b) {
+                    newOrder.add(b);
+                }
+            }
+            playQueue = newOrder;
+            LocalMusicBean cur = currentTrackOrNull();
+            queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
+        } catch (Exception ignored) {
+            // JSON 损坏等异常：放弃恢复，队列保持库序直通
+        }
+    }
+
+    /** 首次定制队列时惰性初始化为媒体库全量副本（顺序=媒体库序） */
+    private void ensureQueue() {
+        if (playQueue == null) {
+            playQueue = new ArrayList<>(musicList);
+        }
+    }
+
+    /** bean 在队列中定位（不在则追加末尾），同步 queueIndex 与 UI 高亮索引 */
+    private void locateInQueue(LocalMusicBean bean) {
+        ensureQueue();
+        int qi = playQueue.indexOf(bean);
+        if (qi < 0) {
+            playQueue.add(bean); // 新扫描出的曲目首次播放：入队
+            qi = playQueue.size() - 1;
+        }
+        queueIndex = qi;
+        currentPlayPosition = musicList.indexOf(bean); // UI 高亮重算（media 库序不变）
+    }
+
+    /** 从 musicList 指定位置开始播放（点击列表项、外部入口统一通道） */
     public void play(int position) {
         if (position < 0 || position >= musicList.size()) {
             return;
         }
-        LocalMusicBean musicBean = musicList.get(position);
+        playBean(musicList.get(position));
+    }
+
+    /** 播放指定曲目（队列为推进基准：next/previous 沿 playQueue 走） */
+    private void playBean(LocalMusicBean musicBean) {
         try {
             // reset 可在任何状态下调用，杜绝旧代码 pause/seekTo/stop 组合越权操作的问题
             player.reset();
@@ -740,7 +1065,7 @@ public class MusicService extends Service {
                 Toast.makeText(this, "音频焦点被占用，稍后重试", Toast.LENGTH_SHORT).show();
                 return;
             }
-            currentPlayPosition = position;
+            locateInQueue(musicBean);
             player.start();
             // 进程可能被系统回收过：开关仍开则确保悬浮窗服务在跑
             ensureSbLrcService();
@@ -783,11 +1108,13 @@ public class MusicService extends Service {
         }
     }
 
-    /** 启动/重启会话保活刷新（仅播放中生效，已排的会先清理防重复） */
+    /** 启动/重启会话保活与歌词行进两个节拍（仅播放中生效，已排的会先清理防重复） */
     private void scheduleSessionRefresh() {
         mainHandler.removeCallbacks(sessionRefresh);
+        mainHandler.removeCallbacks(lrcRefresh);
         if (player != null && player.isPlaying()) {
             mainHandler.postDelayed(sessionRefresh, SESSION_REFRESH_MS);
+            mainHandler.postDelayed(lrcRefresh, LRC_REFRESH_MS);
         }
     }
 
@@ -955,6 +1282,7 @@ public class MusicService extends Service {
             pausePositionInSong = player.getCurrentPosition();
             player.pause();
             mainHandler.removeCallbacks(sessionRefresh);
+            mainHandler.removeCallbacks(lrcRefresh);
             updateSessionPlaybackState();
             updateNotification();
             notifyPlaybackChanged();
@@ -991,62 +1319,78 @@ public class MusicService extends Service {
         }
     }
 
-    /** 播放下一首：按模式取下一首（随机不重复直到整轮放完） */
+    /** 当前是否位于播放队列末尾（顺序模式播完停止的判断基准） */
+    private boolean isAtQueueEnd() {
+        if (playQueue != null) {
+            return queueIndex == playQueue.size() - 1;
+        }
+        return currentPlayPosition == musicList.size() - 1;
+    }
+
+    /** 播放下一首：按模式取下一首（随机不重复直到整轮放完）；推进按 playQueue 队列序 */
     public void next() {
         if (musicList.isEmpty()) {
             return;
         }
-        if (currentPlayPosition == -1) {
+        if (playQueue == null && currentPlayPosition == -1
+                || playQueue != null && queueIndex == -1) {
             play(0);
             return;
         }
-        play(nextIndexByMode());
+        playBean(nextBeanByMode());
     }
 
-    private int nextIndexByMode() {
-        int size = musicList.size();
+    /** 按播放模式取队列中的下一曲 bean */
+    private LocalMusicBean nextBeanByMode() {
+        ensureQueue();
+        int size = playQueue.size();
+        LocalMusicBean cur = queueIndex >= 0 && queueIndex < size ? playQueue.get(queueIndex) : null;
         switch (playMode) {
             case MODE_SHUFFLE: {
                 if (size == 1) {
-                    return currentPlayPosition;
+                    return cur;
                 }
                 if (shuffleHistory == null) {
                     shuffleHistory = new ArrayList<>();
                 }
-                if (!shuffleHistory.contains(currentPlayPosition)) {
-                    shuffleHistory.add(currentPlayPosition);
+                if (cur != null && !shuffleHistory.contains(cur)) {
+                    shuffleHistory.add(cur);
                 }
                 if (shuffleHistory.size() >= size) {
                     // 整轮放完，重新洗牌
                     shuffleHistory = new ArrayList<>();
                 }
-                int nxt;
+                LocalMusicBean nxt;
                 do {
-                    nxt = (int) (Math.random() * size);
-                } while (nxt == currentPlayPosition || shuffleHistory.contains(nxt));
+                    nxt = playQueue.get((int) (Math.random() * size));
+                } while (nxt == cur || shuffleHistory.contains(nxt));
                 shuffleHistory.add(nxt);
                 return nxt;
             }
             case MODE_ONE_LOOP:
-                return currentPlayPosition;
+                return cur;
             case MODE_LOOP:
-                return (currentPlayPosition + 1) % size;
+                return playQueue.get((queueIndex + 1) % size);
             case MODE_SEQUENCE:
             default:
-                // 顺序：末尾停住，不回续首
-                return currentPlayPosition + 1 < size ? currentPlayPosition + 1 : currentPlayPosition;
+                // 顺序：队列末尾停住（重播当前），不回续首
+                return queueIndex + 1 < size ? playQueue.get(queueIndex + 1) : cur;
         }
     }
 
-    /** 播放上一首，第一首往前回到最后一首 */
+    /** 播放上一首，队首往前回到队尾 */
     public void previous() {
         if (musicList.isEmpty()) {
             return;
         }
-        if (currentPlayPosition <= 0) {
-            play(musicList.size() - 1);
+        ensureQueue();
+        if (playQueue.isEmpty()) {
+            return;
+        }
+        if (queueIndex <= 0) {
+            playBean(playQueue.get(playQueue.size() - 1));
         } else {
-            play(currentPlayPosition - 1);
+            playBean(playQueue.get(queueIndex - 1));
         }
     }
 
@@ -1342,12 +1686,13 @@ public class MusicService extends Service {
     }
 
     private PendingIntent buildContentIntent() {
-        Intent intent = new Intent(this, MainActivity.class);
-        // NEW_TASK + MainActivity(singleTask)：任务已在时提到前台，清掉其上的
-        // 播放页/设置页，回到栈底唯一的主页实例（不重建）。若主页是 standard 模式，
-        // NEW_TASK 并不阻止在栈顶新建实例，每点一次通知叠一层，返回时来回弹
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return PendingIntent.getActivity(this, 0, intent,
+        // 点通知直达播放页（曾为 MainActivity）。任务不存在：NEW_TASK 新建主任务栈并推入
+        // 播放页（返回键回主页——NowPlayingActivity 回退兜底 startActivity(MainActivity)）；
+        // 任务已在：把本任务提到前台，播放页入栈顶（其上的旧页自然压回返回栈）
+        Intent intent = new Intent(this, NowPlayingActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this, 1, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -1393,6 +1738,7 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         mainHandler.removeCallbacks(sessionRefresh);
+        mainHandler.removeCallbacks(lrcRefresh);
         lrcExecutor.shutdown();
         try {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)

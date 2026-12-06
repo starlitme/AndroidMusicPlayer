@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组内歌曲页（歌手/专辑/文件夹点进去的独立 Activity）：
+     返回按钮（播放页同款避让状态栏）+ 标题行（组名+计数）+ 工具栏（播放全部|-排序）+ 歌曲列表 -->
+<FrameLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:id="@+id/group_detail_root"
+        android:background="@color/black_light">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+        <!-- 标题行：返回钮 | 组名+小字计数 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingLeft="8dp"
+                android:paddingRight="16dp"
+                android:layout_marginTop="24dp">
+
+            <ImageView
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:id="@+id/group_detail_back"
+                    android:src="@drawable/ic_player_back"
+                    android:tint="@color/back_icon"
+                    android:padding="5dp"
+                    android:contentDescription="@null"/>
+
+            <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginLeft="8dp"
+                    android:id="@+id/group_detail_title"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/white"
+                    android:singleLine="true"
+                    android:ellipsize="end"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="10dp"
+                    android:id="@+id/group_detail_count"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"/>
+        </LinearLayout>
+
+        <!-- 工具栏：播放全部 | 排序（样式与主页一致） -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp">
+
+            <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="?attr/selectableItemBackground"
+                    android:id="@+id/group_detail_play_all">
+
+                <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:src="@drawable/ic_wyy_play"
+                        android:tint="@color/neteas_red"
+                        android:contentDescription="@null"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="6dp"
+                        android:id="@+id/group_detail_play_all_text"
+                        android:text="播放全部（0 首）"
+                        android:textSize="14sp"
+                        android:textColor="@color/neteas_red"/>
+            </LinearLayout>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:id="@+id/group_detail_sort"
+                    android:text="排序：默认"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"/>
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider"/>
+
+        <androidx.recyclerview.widget.RecyclerView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:overScrollMode="never"
+                android:id="@+id/group_detail_rv"/>
+
+        <!-- 迷你播放栏（与主页同款共享布局：点击进播放页、滑动切歌、播放/下一首/列表） -->
+        <include
+                android:id="@+id/group_detail_mini_bar"
+                layout="@layout/view_mini_bar"/>
+    </LinearLayout>
+</FrameLayout>

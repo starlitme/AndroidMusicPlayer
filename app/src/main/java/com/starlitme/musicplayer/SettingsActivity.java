@@ -3,22 +3,39 @@ package com.starlitme.musicplayer;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 /**
- * 设置页：扫描过滤时长 + 重新扫描 + 主题切换 + 状态栏歌词（开关/位置/字号/颜色） + 关于。
+ * 设置页：扫描过滤时长 + 文件夹过滤 + 重新扫描 + 主题切换 + 状态栏歌词（开关/位置/字号/颜色） + 关于。
  *
  * 不绑定服务，直接以 startService + action 的方式通知 MusicService 重扫，
  * 避免多一个绑定的生命周期负担。
@@ -40,13 +57,16 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         findViewById(R.id.settings_iv_back).setOnClickListener(this);
         findViewById(R.id.settings_btn_save).setOnClickListener(this);
         findViewById(R.id.settings_btn_rescan).setOnClickListener(this);
-        // 回显当前过滤时长
+        findViewById(R.id.settings_row_dirfilter).setOnClickListener(this);
+        // 回显当前过滤时长与文件夹过滤状态
         SharedPreferences prefs = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
         int cur = prefs.getInt(MusicService.KEY_MIN_DURATION_SEC, 60);
         minDurationEt.setText(String.valueOf(cur));
         minDurationEt.setSelection(minDurationEt.getText().length());
+        updateDirFilterStatus();
         initThemeSwitches(prefs);
         initMixSwitch(prefs);
+        initTagEditSwitch(prefs);
         initStatusBarLrc(prefs);
         initAbout();
     }
@@ -302,6 +322,19 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         });
     }
 
+    /** 歌曲信息编辑入口（默认关）：控制歌曲三点菜单里“音乐标签”项的显示。
+     *  编辑写入音频文件本身，首次保存时引导授权音乐目录（SAF） */
+    private void initTagEditSwitch(final SharedPreferences prefs) {
+        SwitchCompat tagSw = findViewById(R.id.settings_sw_tagedit);
+        tagSw.setChecked(prefs.getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false));
+        tagSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                prefs.edit().putBoolean(MusicService.KEY_TAG_EDIT_ENABLED, isChecked).apply();
+            }
+        });
+    }
+
     /** 主题双开关：跟随系统（默认开）关闭后才能手动选深浅色 */
     private void initThemeSwitches(final SharedPreferences prefs) {
         followSw = findViewById(R.id.settings_sw_follow);
@@ -357,6 +390,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 goBack();
                 break;
             }
+            case R.id.settings_row_dirfilter:
+                showDirFilterDialog();
+                break;
             default:
                 break;
         }
@@ -390,6 +426,197 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             return v;
         } catch (NumberFormatException e) {
             return -1;
+        }
+    }
+
+    // ==================== 文件夹过滤 ====================
+
+    /** 入口行右侧状态小字：无隐藏目录=全部显示；有=已隐藏 N 个 */
+    private void updateDirFilterStatus() {
+        Set<String> excluded = getExcludedDirs();
+        TextView tv = findViewById(R.id.settings_tv_dirfilter_status);
+        if (tv != null) {
+            tv.setText(excluded.isEmpty() ? "全部显示" : "已隐藏 " + excluded.size() + " 个");
+        }
+    }
+
+    /** 当前已隐藏的目录集合（SP 只读副本） */
+    private Set<String> getExcludedDirs() {
+        return getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getStringSet(MusicService.KEY_EXCLUDED_DIRS, new HashSet<String>());
+    }
+
+    /** 含音乐的目录聚合（[绝对路径, 歌曲数]）：时长口径与歌曲列表一致，按歌曲数降序 */
+    private List<Map.Entry<String, Integer>> aggregateMediaDirs() {
+        Map<String, Integer> counts = new HashMap<>();
+        int minMs = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getInt(MusicService.KEY_MIN_DURATION_SEC, 60) * 1000;
+        try {
+            Cursor c = getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION},
+                    MediaStore.Audio.Media.DURATION + " >= ?",
+                    new String[]{String.valueOf(minMs)}, null);
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String p = c.getString(0);
+                    if (p == null) {
+                        continue;
+                    }
+                    int slash = p.lastIndexOf('/');
+                    if (slash <= 0) {
+                        continue;
+                    }
+                    String dir = p.substring(0, slash);
+                    Integer old = counts.get(dir);
+                    counts.put(dir, old == null ? 1 : old + 1);
+                }
+                c.close();
+            }
+        } catch (Exception ignored) {
+        }
+        List<Map.Entry<String, Integer>> list = new ArrayList<>(counts.entrySet());
+        Collections.sort(list, new Comparator<Map.Entry<String, Integer>>() {
+            @Override
+            public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
+                // 歌曲数降序；同数量按路径排序稳定输出
+                int cmp = b.getValue().compareTo(a.getValue());
+                return cmp != 0 ? cmp : a.getKey().compareTo(b.getKey());
+            }
+        });
+        return list;
+    }
+
+    /** 文件夹多选对话框：勾选=显示，未勾选=隐藏（含子目录）；保存后立刻重扫生效 */
+    private void showDirFilterDialog() {
+        final List<Map.Entry<String, Integer>> dirs = aggregateMediaDirs();
+        if (dirs.isEmpty()) {
+            Toast.makeText(this, "媒体库中没有音频文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 工作副本：未勾选（将隐藏）的目录集合；retainAll 清洗已从媒体库消失的
+        // 幽灵目录（文件夹删除后 SP 残留会永久隐藏其下歌曲且列表里无法再勾选）
+        final Set<String> excludedNow = new HashSet<>(getExcludedDirs());
+        Set<String> liveDirs = new HashSet<>();
+        for (Map.Entry<String, Integer> e : dirs) {
+            liveDirs.add(e.getKey());
+        }
+        excludedNow.retainAll(liveDirs);
+        final LayoutInflater inflater = LayoutInflater.from(this);
+
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override
+            public int getCount() {
+                return dirs.size();
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return dirs.get(position);
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                if (convertView == null) {
+                    convertView = inflater.inflate(R.layout.item_dir_filter, parent, false);
+                }
+                final Map.Entry<String, Integer> e = dirs.get(position);
+                String dir = e.getKey();
+                int slash = dir.lastIndexOf('/');
+                ((TextView) convertView.findViewById(R.id.item_dir_name))
+                        .setText(slash >= 0 ? dir.substring(slash + 1) : dir);
+                ((TextView) convertView.findViewById(R.id.item_dir_path)).setText(dir);
+                ((TextView) convertView.findViewById(R.id.item_dir_count))
+                        .setText(e.getValue() + " 首");
+                CheckBox cb = convertView.findViewById(R.id.item_dir_checkbox);
+                cb.setChecked(!excludedNow.contains(dir));
+                return convertView;
+            }
+        };
+
+        ListView lv = new ListView(this);
+        // 列表高度：屏高 55%（文件夹几十个时给足可视行数；AlertDialog 不会自动
+        // 给 setView 的内容分配高度，不设就是一两行的迷你窗），内容滚动查看
+        int lvHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
+        lv.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, lvHeight));
+        // 表头：全选框（勾=全选显示/取消勾=全不选）+「文件夹/歌曲数量」列表题。
+        // 全选框用 onClick 而非 onCheckedChange——行内勾选联动回写表头状态时
+        // setChecked 不会误触 onClick，无监听环
+        View header = inflater.inflate(R.layout.header_dir_filter, lv, false);
+        final CheckBox headerCb = header.findViewById(R.id.header_dir_checkbox);
+        headerCb.setChecked(excludedNow.isEmpty());
+        headerCb.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (headerCb.isChecked()) {
+                    excludedNow.clear(); // 勾选：全部显示
+                } else {
+                    for (Map.Entry<String, Integer> e : dirs) {
+                        excludedNow.add(e.getKey()); // 取消勾选：全部隐藏
+                    }
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+        lv.addHeaderView(header, null, false);
+        lv.setAdapter(adapter);
+        // 点整行切换勾选（CheckBox 设为不可点击，避免双重切换）；联动表头全选框状态。
+        // position 含表头（表头=0、首行数据=1），换算回数据索引须先减去 header 数
+        lv.setOnItemClickListener((parent, view, position, id) -> {
+            int dataPos = position - lv.getHeaderViewsCount();
+            if (dataPos < 0 || dataPos >= dirs.size()) {
+                return; // 表头行（addHeaderView data 参数为 false，正常不会进来，防御）
+            }
+            String dir = dirs.get(dataPos).getKey();
+            if (excludedNow.contains(dir)) {
+                excludedNow.remove(dir);
+            } else {
+                excludedNow.add(dir);
+            }
+            headerCb.setChecked(excludedNow.isEmpty()); // 全显示才亮勾；部分/全不选都不亮
+            adapter.notifyDataSetChanged();
+        });
+
+        AlertDialog dlg = new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("文件夹过滤")
+                .setMessage("勾选要显示的文件夹，未勾选的（含子目录）将从歌曲列表隐藏")
+                .setView(lv)
+                // 按钮位序：Material 对话框两键时 negative+positive 打包靠右（左空），
+                // 三键布局才是 [neutral][negative][positive]——保存走 neutral 独占左侧，
+                // 取消走 positive 在最右；neutral 点击即 dismiss，与“保存完关闭”语义吻合
+                .setNeutralButton("保存", (dialog, which) -> {
+                    // 保存排除集合（新建集合，不持 SP 内部引用）
+                    getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                            .edit().putStringSet(MusicService.KEY_EXCLUDED_DIRS,
+                                    new HashSet<>(excludedNow)).apply();
+                    updateDirFilterStatus();
+                    Intent intent = new Intent(SettingsActivity.this, MusicService.class);
+                    intent.setAction(MusicService.ACTION_RESCAN);
+                    startService(intent);
+                    Toast.makeText(SettingsActivity.this, "已保存并重新扫描", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton("取消", null)
+                .show();
+        // 按钮内缩：样式里的 margin 会被按钮栏 addView 重置（上一版零变化的原因），
+        // show() 之后按钮已入容器，代码直改 MarginLayoutParams 必生效——
+        // 保存（neutral 靠左）左内缩，取消（positive 靠右）右内缩，24dp
+        final int insetPx = (int) (24 * getResources().getDisplayMetrics().density);
+        android.widget.Button saveBtn = dlg.getButton(AlertDialog.BUTTON_NEUTRAL);
+        if (saveBtn != null && saveBtn.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) saveBtn.getLayoutParams();
+            lp.leftMargin = Math.max(lp.leftMargin, insetPx);
+            saveBtn.setLayoutParams(lp);
+        }
+        android.widget.Button cancelBtn = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (cancelBtn != null && cancelBtn.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) cancelBtn.getLayoutParams();
+            lp.rightMargin = Math.max(lp.rightMargin, insetPx);
+            cancelBtn.setLayoutParams(lp);
         }
     }
 }

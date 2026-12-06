@@ -90,6 +90,40 @@
                 android:backgroundTint="@color/neteas_red"/>
     </LinearLayout>
 
+    <!-- 文件夹过滤：点开多选对话框（勾选=显示，未勾选=隐藏），右侧小字显示当前状态 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginTop="14dp"
+            android:background="?attr/selectableItemBackground"
+            android:id="@+id/settings_row_dirfilter">
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="文件夹过滤"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+
+        <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_dirfilter_status"
+                android:text="全部显示"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
     <!-- 重新扫描（主操作，红色，置上） -->
     <TextView
             android:layout_width="match_parent"
@@ -152,6 +186,43 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:id="@+id/settings_sw_mix"
+                app:thumbTint="@color/switch_thumb_tint"
+                app:trackTint="@color/switch_track_tint"/>
+    </LinearLayout>
+
+    <!-- 标签 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="标签"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <!-- 歌曲信息编辑入口：控制歌曲三点菜单里“音乐标签”项的显示（写入音频文件本身，
+         首次保存需授权音乐目录） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="歌曲信息编辑入口"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <androidx.appcompat.widget.SwitchCompat
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_tagedit"
                 app:thumbTint="@color/switch_thumb_tint"
                 app:trackTint="@color/switch_track_tint"/>
     </LinearLayout>

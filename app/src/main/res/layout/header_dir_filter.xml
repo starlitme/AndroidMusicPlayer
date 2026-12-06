@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 文件夹过滤对话框表头：全选框 | 文件夹 | 歌曲数量（题行+分隔线，与数据行列对齐） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="20dp"
+            android:paddingRight="20dp">
+
+        <!-- 全选框：勾=全部显示，取消勾=全部隐藏（Java 里挂 onClick） -->
+        <CheckBox
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/header_dir_checkbox"/>
+
+        <!-- 第二列：文件夹（与数据行名称列同位：勾选框右侧 12dp + 占满余宽） -->
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="12dp"
+                android:text="文件夹"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="@color/grey_light"/>
+
+        <!-- 第三列：歌曲数量（与数据行数量列同位，右端） -->
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="歌曲数量"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
+    <!-- 表头下分隔线 -->
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:layout_marginLeft="20dp"
+            android:layout_marginRight="20dp"
+            android:background="#66888888"/>
+</LinearLayout>

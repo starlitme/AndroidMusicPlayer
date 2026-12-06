@@ -17,4 +17,15 @@
         <!-- 开关/勾选类控件激活色：网易云品牌红（设置页主题开关等） -->
         <item name="colorControlActivated">@color/neteas_red</item>
     </style>
+
+    <!-- AlertDialog 覆盖主题：MaterialComponents 下对话框按钮是 TextButton，
+         文字色取 colorPrimary（继承到主题 @color/black：日间=白/夜间=深灰，
+         在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
+         colorAccent/colorSecondary 兼容 AppCompat 旧路径 -->
+    <style name="ThemeOverlay.MusicPlayer.AlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="colorPrimary">@color/neteas_red</item>
+        <item name="android:colorPrimary">@color/neteas_red</item>
+        <item name="colorSecondary">@color/neteas_red</item>
+        <item name="colorAccent">@color/neteas_red</item>
+    </style>
 </resources>

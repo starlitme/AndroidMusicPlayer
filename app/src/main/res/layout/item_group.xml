@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分组列表行（歌手/专辑/文件夹 Tab）：图标 | 组名+副标题(目录) | N 首。
+     高度对齐单曲行（≈66dp）。图区两种形态（Java 控制）：
+     - 歌手/文件夹：32dp 灰色矢量图标（居中，圆底）
+     - 专辑：40dp 圆形裁剪封面（首曲内嵌专辑图，无图时退回矢量图标） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="66dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:background="?attr/selectableItemBackground">
+
+    <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp">
+
+        <!-- 形态一：矢量图标（歌手/文件夹，32dp 居中） -->
+        <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:id="@+id/item_group_icon"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"/>
+
+        <!-- 形态二：圆形封面（专辑 Tab，40dp 拉满；无封面时 Java 切回形态一） -->
+        <com.google.android.material.imageview.ShapeableImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:id="@+id/item_group_cover"
+                android:scaleType="centerCrop"
+                android:src="@drawable/wyy_cover_blank"
+                app:shapeAppearanceOverlay="@style/CircleImage"
+                android:contentDescription="@null"/>
+    </FrameLayout>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="8dp">
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/item_group_title"
+                android:textSize="15sp"
+                android:textColor="@color/white"
+                android:singleLine="true"
+                android:ellipsize="end"/>
+
+        <!-- 副标题：文件夹完整路径等信息（空则收行） -->
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:id="@+id/item_group_subtitle"
+                android:textSize="12sp"
+                android:textColor="@color/grey_light"
+                android:singleLine="true"
+                android:ellipsize="middle"/>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/item_group_count"
+            android:textSize="13sp"
+            android:textColor="@color/grey_light"/>
+</LinearLayout>

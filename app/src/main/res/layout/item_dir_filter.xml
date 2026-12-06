@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 文件夹过滤对话框行：勾选框 | 文件夹名+完整路径（可换行，不截断）| 歌曲数 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
+
+    <CheckBox
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/item_dir_checkbox"
+            android:clickable="false"
+            android:focusable="false"/>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginLeft="12dp"
+            android:layout_marginRight="8dp">
+
+        <!-- 文件夹名：单行，超长中段省略（名称本身一般不长） -->
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/item_dir_name"
+                android:textSize="15sp"
+                android:textColor="@color/white"
+                android:singleLine="true"
+                android:ellipsize="middle"/>
+
+        <!-- 完整路径：允许换行（maxLines 3），不截断——深路径也要看得全 -->
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:id="@+id/item_dir_path"
+                android:textSize="11sp"
+                android:textColor="@color/grey_light"
+                android:maxLines="3"
+                android:ellipsize="end"/>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/item_dir_count"
+            android:textSize="13sp"
+            android:textColor="@color/grey_light"/>
+</LinearLayout>

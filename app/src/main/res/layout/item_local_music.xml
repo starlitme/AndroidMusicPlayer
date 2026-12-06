@@ -105,4 +105,17 @@
             android:id="@+id/item_local_music_duration"
             android:textSize="13sp"
             android:textColor="@color/grey_light"/>
+
+    <!-- 更多操作三点：点击弹菜单（下一首播放/添加至播放列表…）；
+         视觉 16dp（padding 4dp 撑满 24dp 容器：点击区不缩水） -->
+    <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:padding="4dp"
+            android:id="@+id/item_local_music_more"
+            android:layout_marginLeft="10dp"
+            android:src="@drawable/ic_more_vert"
+            android:tint="@color/white"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@null"/>
 </LinearLayout>
