@@ -73,6 +73,8 @@
                  颜色保持灰系与官方金色区分。
                  注意：与图标互斥显示（本标签必为行首元素），不设 marginLeft——
                  左缘与图标行对齐，否则比 HQ 徽标缩进 -->
+            <!-- 音质标签胶囊：192K/128K 灰色描边胶囊；歌单页未匹配时复用此标签
+                  显示「无音源」三字（灰），与 192K 同规格 -->
             <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="12dp"

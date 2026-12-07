@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 悬浮底部导航（胶囊造型，与悬浮迷你栏同风格）：曲库 | 歌单 两个大 Tab。
+      - 图标在上、文字在下（垂直排列），选中态（红字粗体+图标红）由 Java 控制，
+        选中 Tab 图标+文字整体轻微上浮（浮起动效）
+      - 收窄居中：整条 wrap_content 由 activity_main 底部居中悬浮，每个 Tab 定宽
+        92dp，两 Tab 紧凑相邻，不再拉伸全屏宽
+      - 64dp 高全胶囊（floating_nav_bar_bg 圆角 32dp），elevation 6dp；
+      - Tab 无点击涟漪背景（selectableItemBackground 已去除），点击仅切高亮+浮起 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="wrap_content"
+        android:layout_height="64dp"
+        android:orientation="horizontal"
+        android:background="@drawable/floating_nav_bar_bg"
+        android:elevation="6dp"
+        android:baselineAligned="false">
+
+    <LinearLayout
+            android:layout_width="92dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:id="@+id/nav_tab_home">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_wyy_library"
+                android:tint="@color/neteas_red"
+                android:contentDescription="@null"
+                android:id="@+id/nav_tab_home_icon"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="曲库"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="@color/neteas_red"
+                android:id="@+id/nav_tab_home_text"/>
+    </LinearLayout>
+
+    <LinearLayout
+            android:layout_width="92dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:id="@+id/nav_tab_playlist">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_wyy_collect_btn"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"
+                android:id="@+id/nav_tab_playlist_icon"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="歌单"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"
+                android:id="@+id/nav_tab_playlist_text"/>
+    </LinearLayout>
+</LinearLayout>

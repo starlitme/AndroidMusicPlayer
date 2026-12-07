@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网易云 webplayer 迷你条播放按钮圆形底（40x40px，radius 50%）
+     web 实测背景: linear-gradient(270deg, rgb(252,61,73) 0%, rgb(252,61,73) 26%, rgb(252,59,91) 99%)
+     即右起 #FC3D49 亮红 → 26% 仍亮红 → 99% #FC3B5B 暗红；对应安卓 angle=180（右→左） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size
+        android:width="40dp"
+        android:height="40dp"/>
+    <gradient
+        android:angle="180"
+        android:startColor="#FC3D49"
+        android:centerColor="#FC3D49"
+        android:endColor="#FC3B5B"
+        android:type="linear"/>
+</shape>

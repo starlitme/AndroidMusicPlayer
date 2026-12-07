@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网易云 webplayer 侧栏 · cmd-icon-sidebar_add「新建歌单」加号
+     位于"创建的歌单"标题行右侧；原始 SVG transform 为数值噪声的恒等矩阵，已省略 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12.75,11.25L12.75,8C12.75,7.585786,12.41421,7.25,12,7.25C11.58579,7.25,11.25,7.585786,11.25,8L11.25,11.25L8,11.25C7.585786,11.25,7.25,11.58579,7.25,12C7.25,12.41421,7.585786,12.75,8,12.75L11.25,12.75L11.25,16C11.25,16.41421,11.58579,16.75,12,16.75C12.41421,16.75,12.75,16.41421,12.75,16L12.75,12.75L16,12.75C16.41421,12.75,16.75,12.41421,16.75,12C16.75,11.58579,16.41421,11.25,16,11.25L12.75,11.25Z"/>
+</vector>

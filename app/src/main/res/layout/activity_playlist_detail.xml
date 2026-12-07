@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌单详情页（网易云风格）：取色渐变背景 + 大封面头部（列表第0项，随列表滚动）
+     + 曲目列表 + 悬浮迷你栏 overlay。背景色由 Java 按封面取色动态设置（id=pldetail_root） -->
+<FrameLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fitsSystemWindows="true"
+        android:id="@+id/pldetail_root"
+        android:background="@color/black_light">
+
+    <!-- 顶部取色渐变覆盖层（固定 189dp=标题栏 57+头部 132，恰好在卡片顶边
+         处渐变完成→与列表颜色无缝）：root 为纯卡片色，列表再短/滚到底/
+         底部 padding 区都与列表一个颜色（取色只出现在封面与标题区） -->
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="189dp"
+            android:id="@+id/pl_header_tint"/>
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+        <!-- 标题栏：常态与多选态互斥。背景初始透明（头部在列表顶，沉浸感）,
+              滚动时 Java 按 header 消失比例渐显实底+歌名；多选态固定实底 -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:orientation="vertical"
+                android:id="@+id/pldetail_title_bar"
+                android:background="#00000000">
+
+            <!-- 常态 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:id="@+id/pl_title_normal"
+                    android:paddingLeft="13dp"
+                    android:paddingRight="16dp">
+
+                <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:id="@+id/pldetail_back"
+                        android:src="@drawable/ic_player_back"
+                        android:tint="@color/back_icon"
+                        android:contentDescription="@null"/>
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginLeft="10dp"
+                        android:id="@+id/pldetail_title"
+                        android:textSize="19sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"
+                        android:singleLine="true"
+                        android:ellipsize="end"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:id="@+id/pldetail_count"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"/>
+            </LinearLayout>
+
+            <!-- 多选态（默认隐藏；长按曲目进入，批量移出歌单） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:visibility="gone"
+                    android:id="@+id/pl_title_select"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="10dp">
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="已选 0 首"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"
+                        android:id="@+id/pl_select_count"/>
+
+                <Space
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:gravity="center"
+                        android:text="全选"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:paddingLeft="12dp"
+                        android:paddingRight="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/pl_select_all"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:gravity="center"
+                        android:text="移出歌单"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/neteas_red"
+                        android:paddingLeft="12dp"
+                        android:paddingRight="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/pl_select_remove"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:gravity="center"
+                        android:text="取消"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"
+                        android:paddingLeft="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/pl_select_cancel"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 分隔线：随标题栏同步渐显（初始透明） -->
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:alpha="0"
+                android:background="@color/divider"
+                android:id="@+id/pldetail_title_divider"/>
+
+        <!-- 满屏延伸：clipToPadding=false + 底 padding 76dp（= 贴底迷你栏 16+60），
+             静止时列表铺到屏幕底，滚到底时末行完整露出在悬浮迷你栏之上 -->
+        <androidx.recyclerview.widget.RecyclerView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:overScrollMode="never"
+                android:clipToPadding="false"
+                android:paddingBottom="76dp"
+                android:id="@+id/pldetail_rv"/>
+    </LinearLayout>
+
+    <!-- 吸顶播放全部行（滑上去后钉在标题栏下不消失，与组内页同款）：
+         覆盖层不占布局位，topMargin 57dp=标题栏 56dp+分隔线 1dp；
+         背景卡片色实底+底线分隔（歌单版无排序键） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="57dp"
+            android:visibility="gone"
+            android:id="@+id/pl_sticky_bar">
+
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:background="@color/group_card_bg">
+
+            <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="?attr/selectableItemBackground"
+                    android:id="@+id/pps_row">
+
+                <FrameLayout
+                        android:layout_width="32dp"
+                        android:layout_height="32dp">
+
+                    <View
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:background="@drawable/wyy_play_button_bg_selector"/>
+
+                    <ImageView
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:scaleType="fitCenter"
+                            android:padding="6.5dp"
+                            android:src="@drawable/ic_wyy_play"
+                            android:contentDescription="@null"/>
+                </FrameLayout>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="12dp"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/menu_text"
+                        android:id="@+id/pps_text"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider"/>
+    </LinearLayout>
+
+    <!-- 悬浮迷你播放栏（胶囊 overlay，贴底 16dp——与组内页同款，无底部导航） -->
+    <include
+            android:id="@+id/pldetail_mini_bar"
+            layout="@layout/view_floating_mini_bar"/>
+</FrameLayout>

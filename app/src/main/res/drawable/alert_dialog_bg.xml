@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlertDialog 悬浮窗风格背景：与悬浮迷你栏同款视觉但保持独立色值——
+      弹窗为模态重交互层（含输入框/列表选择），底下内容被聚焦，
+      用接近实底（95%）保证文字与输入区不受底色干扰；迷你栏/导航 TAB
+      是轻量悬浮层走 floating_bar_bg（75% 半透明）。圆角 16dp + 0.5dp 细描边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="@color/dialog_bg"/>
+    <corners android:radius="16dp"/>
+    <stroke android:width="0.5dp" android:color="@color/dialog_stroke"/>
+</shape>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网易云 webplayer 播放按钮按下/悬停态（web: filter brightness(0.9)，颜色×0.9）
+     #FC3D49×0.9=#E33742；#FC3B5B×0.9=#E33552 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size
+        android:width="40dp"
+        android:height="40dp"/>
+    <gradient
+        android:angle="180"
+        android:startColor="#E33742"
+        android:centerColor="#E33742"
+        android:endColor="#E33552"
+        android:type="linear"/>
+</shape>

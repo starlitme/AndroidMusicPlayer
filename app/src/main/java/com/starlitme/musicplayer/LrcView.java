@@ -505,12 +505,19 @@ public class LrcView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        // 硬裁剪：所有绘制（含行文字/覆盖层胶囊）限制在 padding 区内，
+        // 防止滚动边界处的行画出控件外压到进度条（父层 clipChildren 全关，
+        // 不裁剪时静态分析看不出来但实际会溢出绘制）
+        canvas.save();
+        canvas.clipRect(getPaddingLeft(), getPaddingTop(),
+                getWidth() - getPaddingRight(), getHeight() - getPaddingBottom());
         if (empty) {
             String tip = "暂无歌词";
             paintNormal.setAlpha(ALPHA_EMPTY);
             canvas.drawText(tip, getWidth() / 2f - paintNormal.measureText(tip) / 2,
                     getHeight() / 2f, paintNormal);
             paintNormal.setAlpha(ALPHA_NORMAL);
+            canvas.restore();
             return;
         }
         float cy = getHeight() / 2f;
@@ -547,6 +554,7 @@ public class LrcView extends View {
         paintNormal.setAlpha(ALPHA_NORMAL);
         canvas.restore();
         drawOverlay(canvas);
+        canvas.restore(); // 释放裁剪 save（含 overlay 全部绘制都受 clip 保护）
     }
 
     /** 浏览态覆盖层：中央指示线 + ▶从这行播放 + 底部▾回到当前行胶囊（仅同步歌词且非空） */
@@ -583,7 +591,7 @@ public class LrcView extends View {
         playRect.set(playCx - playR - dp(10), cy - playR - dp(10),
                 playCx + playR + dp(10), cy + playR + dp(10));
 
-        // 底部“回到当前行”胶囊
+        // 底部“回到当前行”胶囊：贴裁剪区底（尊重 paddingBottom，防溢出压进度条）
         String label = "回到当前行";
         float fontSize = dp(12);
         overlayPaint.setTextSize(fontSize);
@@ -593,7 +601,7 @@ public class LrcView extends View {
         float padV = dp(7);
         float capW = padH + chevW + dp(6) + textW + padH;
         float capH = fontSize + padV * 2;
-        float capBottom = getHeight() - dp(20);
+        float capBottom = getHeight() - getPaddingBottom() - dp(4);
         float left = w / 2f - capW / 2f;
         backRect.set(left, capBottom - capH, left + capW, capBottom);
         overlayPaint.setStyle(Paint.Style.FILL);

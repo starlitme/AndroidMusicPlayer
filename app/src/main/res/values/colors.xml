@@ -27,4 +27,18 @@
     <color name="search_box_bg">#FFF0F0F0</color>
     <!-- 次级按钮背景（日间浅灰，用于“保存并重新扫描”等非强调按钮；夜间深灰见 values-night） -->
     <color name="secondary_btn_bg">#FFE0E0E0</color>
+    <!-- 悬浮迷你栏胶囊背景（日间 95% 白底细灰边，跟随主题；夜间深色见 values-night） -->
+    <color name="floating_bar_bg">#F2FFFFFF</color>
+    <color name="floating_bar_stroke">#26000000</color>
+    <!-- AlertDialog 模态弹窗背景（接近实底 95%：模态重交互层，不与悬浮栏抢同色；
+         日白/夜深见 values-night） -->
+    <color name="dialog_bg">#F2FFFFFF</color>
+    <color name="dialog_stroke">#26000000</color>
+    <!-- PopupMenu 菜单文字（半透明底上需明确对比：日间深灰/夜间浅灰白） -->
+    <color name="menu_text">#FF333333</color>
+    <!-- 组内页歌曲列表卡片底色（日间纯白浮在取色背景上；夜间深色见 values-night，
+         比页面底亮一档有悬浮层次） -->
+    <color name="group_card_bg">#FFFFFFFF</color>
+    <!-- 卡片多选选中行底色（原 8% 品牌红叠层等效为底色混合，日间白底混红） -->
+    <color name="group_card_bg_sel">#FFF5EBEB</color>
 </resources>

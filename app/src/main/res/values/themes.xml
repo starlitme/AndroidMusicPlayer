@@ -16,16 +16,54 @@
         <!-- Customize your theme here. -->
         <!-- 开关/勾选类控件激活色：网易云品牌红（设置页主题开关等） -->
         <item name="colorControlActivated">@color/neteas_red</item>
+        <!-- PopupMenu（三点/排序菜单）悬浮窗风格：全 App 菜单统一圆角描边
+             （日白/夜深底，与 AlertDialog/迷你栏同款 alert_dialog_bg）。
+             注：androidx.PopupMenu 三参构造第三参是 gravity 不是样式主题，
+             菜单样式必须走主题 attr（popupMenuStyle），不能传构造参数 -->
+        <item name="android:popupMenuStyle">@style/Widget.MusicPlayer.PopupMenu</item>
+        <item name="popupMenuStyle">@style/Widget.MusicPlayer.PopupMenu</item>
+        <!-- 菜单文字色（半透明底上需明确对比）：日间深灰（浅色 75% 白底上读）/        夜间浅灰（深底上读）；弹层尺寸跟随主题文本尺寸 -->
+        <item name="android:textColorPrimary">@color/menu_text</item>
+        <item name="actionMenuTextColor">@color/menu_text</item>
     </style>
 
     <!-- AlertDialog 覆盖主题：MaterialComponents 下对话框按钮是 TextButton，
          文字色取 colorPrimary（继承到主题 @color/black：日间=白/夜间=深灰，
          在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
-         colorAccent/colorSecondary 兼容 AppCompat 旧路径 -->
+         colorAccent/colorSecondary 兼容 AppCompat 旧路径。
+         windowBackground=悬浮窗风格（alert_dialog_bg：16dp 圆角+日白/夜深
+         +0.5dp 细描边，与悬浮迷你栏/底栏同款配色）→ 全 App 弹窗统一样式 -->
     <style name="ThemeOverlay.MusicPlayer.AlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="colorPrimary">@color/neteas_red</item>
         <item name="android:colorPrimary">@color/neteas_red</item>
         <item name="colorSecondary">@color/neteas_red</item>
         <item name="colorAccent">@color/neteas_red</item>
+        <item name="android:windowBackground">@drawable/alert_dialog_bg</item>
+        <!-- 淡入淡出动画（系统缩放/位移默认动画在自定义背景上退出时会闪一帧全屏，
+             fade 动画只有 alpha 变化无跳变） -->
+        <item name="android:windowAnimationStyle">@style/MusicPlayer.DialogFade</item>
+    </style>
+
+    <!-- 弹窗淡入淡出（消除退出时背景跳变闪烁） -->
+    <style name="MusicPlayer.DialogFade" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+    </style>
+
+    <!-- PopupMenu Widget 样式：半透明悬浮背景（popup_menu_bg：90% 不透明+透视，
+     日白/夜深自动切换；与页面背景接近但有层次，非纯实底）；
+         parent Widget.AppCompat.PopupMenu（appcompat 渲染链，图标菜单支持） -->
+    <style name="Widget.MusicPlayer.PopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_menu_bg</item>
+    </style>
+
+    <!-- 播放页专用 AlertDialog 覆盖主题：恒深色，样式与播放页播放列表面板
+         （PlaylistPopup THEME_FORCE_DARK）完全一致——
+         底 #F2202020、描边 #33FFFFFF、30dp 全胶囊圆角；
+         标题=#FFB4B4B4（面板标题灰）、正文=#FFF2F2F2（面板行文字色） -->
+    <style name="ThemeOverlay.MusicPlayer.AlertDialog.Dark" parent="ThemeOverlay.MusicPlayer.AlertDialog">
+        <item name="android:windowBackground">@drawable/alert_dialog_dark_bg</item>
+        <item name="android:textColorPrimary">#FFF2F2F2</item>
+        <item name="android:textColorSecondary">#FFB4B4B4</item>
     </style>
 </resources>

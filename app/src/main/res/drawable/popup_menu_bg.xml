@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PopupMenu 背景（浅色态）：95% 近实底白（与迷你栏/AlertDialog 统一） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#F2FFFFFF"/>
+    <corners android:radius="16dp"/>
+    <stroke android:width="0.5dp" android:color="#33000000"/>
+</shape>

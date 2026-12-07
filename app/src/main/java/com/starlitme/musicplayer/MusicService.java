@@ -148,8 +148,6 @@ public class MusicService extends Service {
     public static final String KEY_QUEUE_ORDER = "queue_order_json";
     /** 标签编辑入口开关（三点菜单第三项「音乐标签」显示与否），默认关 */
     public static final String KEY_TAG_EDIT_ENABLED = "tag_edit_enabled";
-    /** 标签编辑 SAF 目录授权（music 目录树 uri 串，ACTION_OPEN_DOCUMENT_TREE 持久化） */
-    public static final String KEY_TAG_TREE_URI = "tag_tree_uri";
     /** 暂停时记录的进度，恢复播放时 seekTo 回去 */
     private int pausePositionInSong = 0;
     private boolean inForeground = false;
@@ -787,6 +785,19 @@ public class MusicService extends Service {
                 .getInt(KEY_MIN_DURATION_SEC, DEFAULT_MIN_DURATION_SEC);
     }
 
+    /** 按 stableKey 找媒体库曲目（歌单匹配用）：找不到返回 null（文件不存在/被过滤） */
+    public LocalMusicBean findBeanByStableKey(String key) {
+        if (key == null) {
+            return null;
+        }
+        for (LocalMusicBean b : musicList) {
+            if (key.equals(b.getStableKey())) {
+                return b;
+            }
+        }
+        return null;
+    }
+
     /** 重新扫描：清空后按新过滤值重建列表，正在播放的曲目按稳定凭据找回位置不中断 */
     public void rescan() {
         String currentKey = null;
@@ -1031,6 +1042,26 @@ public class MusicService extends Service {
         if (playQueue == null) {
             playQueue = new ArrayList<>(musicList);
         }
+    }
+
+    /** 歌单点播：把传入的曲目序列设为播放队列并从 start 播起（歌单详情页点行用）。
+     *  序列元素均为 musicList 现存 bean（调用方已过滤未匹配）；跳过 start 的定位 */
+    public void playAtFromList(java.util.List<LocalMusicBean> order, LocalMusicBean start) {        if (order == null || order.isEmpty() || start == null) {
+            return;
+        }
+        java.util.List<LocalMusicBean> q = new ArrayList<>();
+        for (LocalMusicBean b : order) {
+            if (b != null && musicList.contains(b)) {
+                q.add(b);
+            }
+        }
+        if (!q.contains(start)) {
+            q.add(start);
+        }
+        playQueue = q;
+        queueIndex = q.indexOf(start);
+        playBean(start);
+        saveQueueOrder();
     }
 
     /** bean 在队列中定位（不在则追加末尾），同步 queueIndex 与 UI 高亮索引 */

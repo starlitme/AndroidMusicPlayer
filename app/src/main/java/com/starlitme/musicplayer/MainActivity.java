@@ -18,14 +18,18 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 import android.view.inputmethod.InputMethodManager;
-import android.view.MenuItem;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.app.ActivityCompat;
@@ -58,7 +62,8 @@ public class MainActivity extends AppCompatActivity
     private TextView playAllText, sortBtn;
     private ImageView playIv, nextIv, qualityIv, miniPlaylistIv;
     private ShapeableImageView miniCoverIv;
-    private View miniBar, miniVinyl, titleNormal, titleSearch;
+    private View miniBar, miniVinyl, titleNormal, titleSearch, titleSelect;
+    private TextView selectCountTv, selectAllBtn;
     private EditText searchEt;
     private RecyclerView musicRv;
     /** 分组页右侧快速索引条与导航气泡（仅分组 Tab 显示） */
@@ -74,6 +79,14 @@ public class MainActivity extends AppCompatActivity
 
     /** 迷你黑胶匀速旋转（暂停不丢角度） */
     private ObjectAnimator miniSpin;
+
+    /** ======== 歌单区 ======== */
+    /** 主页/歌单页切换态（false=主页内容区，true=歌单内容区；底部导航与迷你栏不动） */
+    private boolean showPlaylistPage = false;
+    private View homeContent, playlistContent, playlistEmptyView;
+    private RecyclerView playlistRv;
+    private List<PlaylistStore.Playlist> playlists;
+    private PlaylistListAdapter playlistAdapter;
 
     private LocalMusicAdapter adapter;
     private MusicService musicService;
@@ -93,7 +106,19 @@ public class MainActivity extends AppCompatActivity
                 adapter.setOnItemClickListener(new LocalMusicAdapter.OnItemClickListener() {
                     @Override
                     public void OnItemClick(View view, int position) {
+                        // 多选态：adapter 已切换选中，这里只同步计数（不播放）
+                        if (adapter.isSelectMode()) {
+                            updateSelectCount();
+                            return;
+                        }
                         musicService.play(position);
+                    }
+                });
+                // 长按进入多选（单曲页专属）
+                adapter.setOnItemLongClickListener(new LocalMusicAdapter.OnItemLongClickListener() {
+                    @Override
+                    public void onItemLongClick(View view, int position) {
+                        enterSelectMode(position);
                     }
                 });
                 // 行尾三点：弹出更多操作菜单（后续功能在此扩展）
@@ -159,6 +184,10 @@ public class MainActivity extends AppCompatActivity
         if (musicService != null) {
             playPendingIfReady();
         }
+        // 歌单详情页底部导航"主页"跳回：切到主页内容区
+        if (intent.getBooleanExtra(PlaylistDetailActivity.EXTRA_OPEN_HOME, false)) {
+            switchPage(false);
+        }
     }
 
     @Override
@@ -200,7 +229,9 @@ public class MainActivity extends AppCompatActivity
         musicRv = findViewById(R.id.local_music_rv);
         playAllText = findViewById(R.id.local_music_play_all_text);
         sortBtn = findViewById(R.id.local_music_btn_sort);
-        miniBar = findViewById(R.id.local_music_mini_bar);
+        // 迷你栏：悬浮胶囊版（view_floating_mini_bar，id 前缀 mini_bar_* 不变）。
+        // 悬浮层的 gesture/点击绑在内部 LinearLayout（mini_bar）上
+        miniBar = findViewById(R.id.local_music_floating_bar).findViewById(R.id.mini_bar);
         miniCoverIv = findViewById(R.id.mini_bar_cover);
         miniVinyl = findViewById(R.id.mini_bar_vinyl);
         miniSpin = ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
@@ -237,6 +268,42 @@ public class MainActivity extends AppCompatActivity
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
             }
         });
+        // 底部导航：主页/歌单两个大 Tab 同页切换（导航与迷你栏不动）
+        findViewById(R.id.nav_tab_playlist).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchPage(true);
+            }
+        });
+        findViewById(R.id.nav_tab_home).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchPage(false);
+            }
+        });
+        // 初始态：曲库 Tab 高亮+浮起（XML 只静态写着色，动效靠这次调用打底）
+        updateNavHighlight();
+        // 歌单区：新建/导入
+        findViewById(R.id.playlist_create).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCreatePlaylistDialog();
+            }
+        });
+        findViewById(R.id.playlist_import).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                importPlaylistFile();
+            }
+        });
+        homeContent = findViewById(R.id.local_music_content_home);
+        playlistContent = findViewById(R.id.local_music_content_playlist);
+        playlistEmptyView = findViewById(R.id.playlist_empty);
+        playlistRv = findViewById(R.id.playlist_rv);
+        playlistRv.setLayoutManager(new LinearLayoutManager(MainActivity.this));
+        playlistAdapter = new PlaylistListAdapter();
+        playlistRv.setAdapter(playlistAdapter);
+        reloadPlaylists();
         // 列表工具栏：播放全部 / 排序
         findViewById(R.id.local_music_btn_play_all).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -250,8 +317,38 @@ public class MainActivity extends AppCompatActivity
                 showSortMenu(v);
             }
         });
+        // 多选态工具条：全选/全不选切换 / 加入歌单 / 取消
+        selectAllBtn = findViewById(R.id.local_music_select_all);
+        selectAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (adapter != null && adapter.isSelectMode()) {
+                    // toggle：已全选 → 清空；否则全选当前展示序
+                    if (adapter.isAllSelected()) {
+                        adapter.clearSelection();
+                    } else {
+                        adapter.selectAllVisible();
+                    }
+                    updateSelectCount();
+                }
+            }
+        });
+        findViewById(R.id.local_music_select_add).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                batchAddSelectedToPlaylist();
+            }
+        });
+        findViewById(R.id.local_music_select_cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exitSelectMode();
+            }
+        });
         titleNormal = findViewById(R.id.local_music_title_normal);
         titleSearch = findViewById(R.id.local_music_title_search);
+        titleSelect = findViewById(R.id.local_music_title_select);
+        selectCountTv = findViewById(R.id.local_music_select_count);
         toolbarView = findViewById(R.id.local_music_toolbar);
         searchEt = findViewById(R.id.local_music_search_et);
         // 四 Tab：单曲（列表直通）/歌手/专辑/文件夹（分组页）
@@ -484,6 +581,72 @@ public class MainActivity extends AppCompatActivity
         refreshSideIndex(); // 过滤清除后字母集回到全量
     }
 
+    // ==================== 单曲多选模式（长按进入，批量加入歌单） ====================
+
+    /** 进入多选：标题栏切多选态，adapter 选中长按行 */
+    private void enterSelectMode(int firstRealPos) {
+        if (adapter == null || adapter.isSelectMode()) {
+            return;
+        }
+        if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
+            exitSearchMode();
+        }
+        titleNormal.setVisibility(View.GONE);
+        titleSelect.setVisibility(View.VISIBLE);
+        adapter.enterSelectMode(firstRealPos);
+        updateSelectCount();
+    }
+
+    /** 退出多选 */
+    private void exitSelectMode() {
+        if (adapter == null || !adapter.isSelectMode()) {
+            return;
+        }
+        adapter.exitSelectMode();
+        titleSelect.setVisibility(View.GONE);
+        titleNormal.setVisibility(View.VISIBLE);
+    }
+
+    /** 多选计数栏刷新（顺带同步全选按钮文字：已全选时变“全不选”） */
+    private void updateSelectCount() {
+        if (selectCountTv != null && adapter != null) {
+            selectCountTv.setText("已选 " + adapter.getSelectedSet().size() + " 首");
+            if (selectAllBtn != null) {
+                selectAllBtn.setText(adapter.isAllSelected() ? "全不选" : "全选");
+            }
+        }
+    }
+
+    /** 批量加入歌单：选中曲目走统一弹窗（带头像+新建入口，与单曲版同款），
+     *  完成（含新建后加入）回调退出多选；取消弹窗保持多选态继续选 */
+    private void batchAddSelectedToPlaylist() {
+        if (adapter == null || !adapter.isSelectMode() || musicService == null) {
+            return;
+        }
+        java.util.Set<Integer> sel = adapter.getSelectedSet();
+        if (sel.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌曲", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<LocalMusicBean> beans = new java.util.ArrayList<>();
+        List<LocalMusicBean> lib = musicService.getMusicList();
+        for (Integer realPos : sel) {
+            if (realPos != null && realPos >= 0 && realPos < lib.size()) {
+                beans.add(lib.get(realPos));
+            }
+        }
+        if (beans.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌曲", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AddToPlaylistDialog.showBatch(this, beans, new Runnable() {
+            @Override
+            public void run() {
+                exitSelectMode();
+            }
+        });
+    }
+
     /** 统计文字：过滤时显示命中数，否则显示总数 */
     private void updateCountText() {
         if (musicService == null || adapter == null || playAllText == null) {
@@ -530,6 +693,40 @@ public class MainActivity extends AppCompatActivity
         if (adapter != null) {
             adapter.setCurrentPlaying(position);
         }
+        // 心动模式检测：队列已不全是喜欢的曲目（手动切库/点播他曲）→ 复位灰态。
+        // 只刷 favorite 行（永远置顶 position 0），不再整套 notifyDataSetChanged
+        // ——整刷会让全部行重绑、封面重加载，视觉上就是“整个歌单列表闪一下”
+        if (heartbeatActive && !isHeartbeatQueueAlive()) {
+            heartbeatActive = false;
+            if (playlistAdapter != null) {
+                playlistAdapter.notifyItemChanged(0);
+            }
+        }
+    }
+
+    /** 当前播放队列是否仍全部来自喜欢的音乐（心动模式存活检测） */
+    private boolean isHeartbeatQueueAlive() {
+        if (musicService == null) {
+            return false;
+        }
+        PlaylistStore.Playlist fav = PlaylistStore.find(this, PlaylistStore.FAVORITE_ID);
+        if (fav == null || fav.entries.isEmpty()) {
+            return false;
+        }
+        java.util.HashSet<String> favKeys = new java.util.HashSet<>();
+        for (PlaylistStore.Entry e : fav.entries) {
+            favKeys.add(e.stableKey);
+        }
+        java.util.List<LocalMusicBean> queue = musicService.getPlayQueue();
+        if (queue == null || queue.isEmpty()) {
+            return false;
+        }
+        for (LocalMusicBean b : queue) {
+            if (b == null || !favKeys.contains(b.getStableKey())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -577,13 +774,24 @@ public class MainActivity extends AppCompatActivity
         }
         final String song = list.get(position).getSong();
         PopupMenu pm = new PopupMenu(this, anchor);
+        // 三项配官方图标：下一首播放=ic_wyy_next、添加至播放列表=ic_wyy_playlist、
+        // 加入歌单=收藏同款 ic_wyy_collect_btn（需反射开 setOptionalIconsVisible）
         pm.getMenu().add(0, 0, 0, "下一首播放");
         pm.getMenu().add(0, 1, 1, "添加至播放列表");
         final boolean tagEditOn = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false);
         if (tagEditOn) {
-            pm.getMenu().add(0, 2, 2, "音乐标签");
+            pm.getMenu().add(0, 3, 3, "音乐标签");
         }
+        pm.getMenu().add(0, 2, 2, "加入歌单");
+        pm.getMenu().findItem(0).setIcon(R.drawable.ic_wyy_next);
+        pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_playlist);
+        pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_collect_playlist);
+        // 音乐标签（开关态才存在）：暂无官方图标，统一并号占位
+        if (pm.getMenu().findItem(3) != null) {
+            pm.getMenu().findItem(3).setIcon(R.drawable.ic_hash);
+        }
+        setMenuIconsVisible(pm.getMenu());
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -607,6 +815,9 @@ public class MainActivity extends AppCompatActivity
                         }
                         return true;
                     case 2:
+                        AddToPlaylistDialog.show(MainActivity.this, list.get(position));
+                        return true;
+                    case 3:
                         // 标签编辑：改的是文件本身（歌名/歌手/专辑/封面/歌词等）
                         LocalMusicBean tb = list.get(position);
                         Intent it = new Intent(MainActivity.this, TagEditActivity.class);
@@ -625,13 +836,72 @@ public class MainActivity extends AppCompatActivity
         pm.show();
     }
 
-    /** 播放全部：从当前展示顺序的第一首开始播（含搜索过滤/排序后的首行） */
+    /** 返回键：多选态优先退出多选（不退 App）；搜索态同理（已有）；
+     *  非 App 主页场景不拦截 */
+    @Override
+    public void onBackPressed() {
+        if (adapter != null && adapter.isSelectMode()) {
+            exitSelectMode();
+            return;
+        }
+        if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
+            exitSearchMode();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /** PopupMenu 菜单项显示图标 + 主题自适应 tint（日深灰/夜浅灰，图标矢量本体纯白
+     *  在日间白底菜单上会隐形）。static 公共：GroupDetailActivity 等页面菜单复用 */
+    public static void applyMenuIcons(Menu menu, android.content.Context ctx) {
+        try {
+            java.lang.reflect.Method m = menu.getClass().getDeclaredMethod(
+                    "setOptionalIconsVisible", boolean.class);
+            m.setAccessible(true);
+            m.invoke(menu, true);
+        } catch (Throwable ignored) {
+            // 不可显示图标时退化为纯文字，不影响功能
+        }
+        int tintColor = androidx.core.content.ContextCompat.getColor(ctx, R.color.back_icon);
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem mi = menu.getItem(i);
+            android.graphics.drawable.Drawable d = mi.getIcon();
+            if (d != null) {
+                d.mutate();
+                d.setTint(tintColor);
+                mi.setIcon(d);
+            }
+        }
+    }
+
+    /** PopupMenu 菜单项显示图标（appcompat 默认隐藏，需反射调 MenuBuilder）；
+     *  同时给每个图标套主题自适应 tint（back_icon：日间深灰/夜间浅灰）
+     *  ——图标矢量本体纯白，日间白底菜单上白图标会看不见，必须按主题染色 */
+    private void setMenuIconsVisible(Menu menu) {
+        applyMenuIcons(menu, this);
+    }
+
+    /** 播放全部：从当前展示顺序的第一首开始播（含搜索过滤/排序后的首行）；
+     *  走 playAtFromList 整队重建——队列换成当前列表（顺序=展示顺序），
+     *  而不是只在旧队列里定位（否则播放列表面板仍是旧队列） */
     private void playAllFromVisibleHead() {
         if (musicService == null || adapter == null || adapter.getItemCount() == 0) {
             Toast.makeText(this, "列表为空", Toast.LENGTH_SHORT).show();
             return;
         }
-        musicService.play(adapter.getRealPosition(0));
+        List<LocalMusicBean> visible = new java.util.ArrayList<>();
+        for (int i = 0; i < adapter.getItemCount(); i++) {
+            int real = adapter.getRealPosition(i);
+            if (real >= 0 && real < musicService.getMusicList().size()) {
+                visible.add(musicService.getMusicList().get(real));
+            }
+        }
+        if (visible.isEmpty()) {
+            Toast.makeText(this, "列表为空", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // 心动队列被替换：标志复位（歌单页图标变灰由 onTrackChanged 刷）
+        musicService.playAtFromList(visible, visible.get(0));
     }
 
     /** 排序菜单项文案：字段名 + 方向箭头；当前选中项加（当前）与方向 */
@@ -1035,5 +1305,445 @@ public class MainActivity extends AppCompatActivity
         } else {
             miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
         }
+    }
+
+    // ==================== 歌单区（同页切换） ====================
+
+    /** 主页/歌单同页切换：内容区互斥显隐，底部导航高亮态同步，迷你栏不动 */
+    private void switchPage(boolean toPlaylist) {
+        if (showPlaylistPage == toPlaylist) {
+            return;
+        }
+        showPlaylistPage = toPlaylist;
+        homeContent.setVisibility(toPlaylist ? View.GONE : View.VISIBLE);
+        playlistContent.setVisibility(toPlaylist ? View.VISIBLE : View.GONE);
+        updateNavHighlight();
+        if (toPlaylist) {
+            reloadPlaylists();
+            // 从搜索态回主页时收起键盘与搜索态
+            if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
+                exitSearchMode();
+            }
+        }
+    }
+
+    /** 底部导航高亮：当前页 Tab 红+粗体；选中 Tab 图标+文字整体轻浮起（弹动动效） */
+    private void updateNavHighlight() {
+        ImageView homeIcon = findViewById(R.id.nav_tab_home_icon);
+        TextView homeText = findViewById(R.id.nav_tab_home_text);
+        ImageView plIcon = findViewById(R.id.nav_tab_playlist_icon);
+        TextView plText = findViewById(R.id.nav_tab_playlist_text);
+        int homeColor = getColor(showPlaylistPage ? R.color.grey_light : R.color.neteas_red);
+        int plColor = getColor(showPlaylistPage ? R.color.neteas_red : R.color.grey_light);
+        homeIcon.setColorFilter(homeColor, android.graphics.PorterDuff.Mode.SRC_IN);
+        homeText.setTextColor(homeColor);
+        homeText.setTypeface(null, showPlaylistPage
+                ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD);
+        plIcon.setColorFilter(plColor, android.graphics.PorterDuff.Mode.SRC_IN);
+        plText.setTextColor(plColor);
+        plText.setTypeface(null, showPlaylistPage
+                ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        animateTab(findViewById(R.id.nav_tab_home), !showPlaylistPage);
+        animateTab(findViewById(R.id.nav_tab_playlist), showPlaylistPage);
+    }
+
+    /** 选中 Tab 上浮 3dp（Overshoot 弹一下），未选中回落归位；
+     *  位置未变时跳过，避免重复动画 */
+    private void animateTab(View tab, boolean active) {
+        if (tab == null) {
+            return;
+        }
+        float target = active ? -dp(3) : 0f;
+        if (tab.getTranslationY() != target) {
+            tab.animate().translationY(target)
+                    .setDuration(180)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f))
+                    .start();
+        }
+    }
+
+    /** 心动模式激活中：当前播放队列全部来自喜欢的音乐（默认歌单）。
+     *  实现：shufflePlayFavorite 播放时置位，检测到队列顺序不再全是喜欢歌单内的曲目时复位 */
+    private boolean heartbeatActive = false;
+
+    /** 心动按钮配色（激活=红 EC4141，未激活=灰 B4B4B4） */
+    private void updateHeartbeatIcon(ImageView iv) {
+        // 注意 alpha 通道必须写全 8 位（0xFFEC4141）；上轮 0xEC4141 少了 alpha=00 → 图标隐形，
+        // 即“点击后心动按钮不见”的根因
+        iv.setColorFilter(heartbeatActive ? 0xFFEC4141 : 0xFFB4B4B4,
+                android.graphics.PorterDuff.Mode.SRC_IN);
+    }
+
+    /** 心动：随机播放「我喜欢的音乐」——匹配本地曲目，打乱后设为队列从首播。
+     *  顺手置心动模式标志（UI 同步变红；后续切回非心动队列自动复位） */
+    private void shufflePlayFavorite(PlaylistStore.Playlist fav) {
+        if (musicService == null) {
+            Toast.makeText(this, "稍候再试", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.ArrayList<LocalMusicBean> matched = new java.util.ArrayList<>();
+        for (PlaylistStore.Entry e : fav.entries) {
+            LocalMusicBean b = musicService.findBeanByStableKey(e.stableKey);
+            if (b != null) {
+                matched.add(b);
+            }
+        }
+        if (matched.isEmpty()) {
+            Toast.makeText(this, "喜欢的音乐还没有可播曲目", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.Collections.shuffle(matched);
+        heartbeatActive = true;
+        // 只刷 favorite 行（position 0，图标变红），不整套重绑列表（避免封面重加载闪烁）
+        if (playlistAdapter != null) {
+            playlistAdapter.notifyItemChanged(0);
+        }
+        musicService.playAtFromList(matched, matched.get(0));
+    }
+
+    /** 重读歌单列表 */
+    private void reloadPlaylists() {
+        playlists = PlaylistStore.loadAll(this);
+        if (playlistAdapter != null) {
+            playlistAdapter.notifyDataSetChanged();
+            playlistEmptyView.setVisibility(
+                    playlists.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** 新建歌单弹窗 */
+    private void showCreatePlaylistDialog() {
+        final EditText et = new EditText(this);
+        et.setHint("歌单名称");
+        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("新建歌单")
+                .setView(wrapEdit(et))
+                .setPositiveButton("创建", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        PlaylistStore.Playlist p =
+                                PlaylistStore.create(MainActivity.this, et.getText().toString());
+                        Toast.makeText(MainActivity.this, "已创建：" + p.name,
+                                Toast.LENGTH_SHORT).show();
+                        reloadPlaylists();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private View wrapEdit(EditText et) {
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+        wrap.addView(et, new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    private static final int REQ_IMPORT_PLAYLIST = 10;
+    private static final int REQ_EXPORT_PLAYLIST = 11;
+    private String pendingExportJson;
+
+    /** 导入歌单（SAF 选 JSON 文件） */
+    private void importPlaylistFile() {
+        Intent it = new Intent(Intent.ACTION_GET_CONTENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("application/json");
+        startActivityForResult(Intent.createChooser(it, "选择歌单文件"), REQ_IMPORT_PLAYLIST);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_IMPORT_PLAYLIST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try {
+                    java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(
+                                    getContentResolver().openInputStream(data.getData()), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line).append('\n');
+                    }
+                    reader.close();
+                    PlaylistStore.Playlist p = PlaylistStore.importJson(this, sb.toString());
+                    if (p == null) {
+                        Toast.makeText(this, "导入失败：不是有效的歌单文件",
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "已导入「" + p.name + "」，共 "
+                                + p.entries.size() + " 首（匹配状态进详情页查看）",
+                                Toast.LENGTH_LONG).show();
+                        reloadPlaylists();
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PLAYLIST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && pendingExportJson != null) {
+                try {
+                    java.io.OutputStream os = getContentResolver()
+                            .openOutputStream(data.getData(), "wt");
+                    os.write(pendingExportJson.getBytes("UTF-8"));
+                    os.close();
+                    Toast.makeText(this, "导出成功", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "写入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+            pendingExportJson = null;
+            return;
+        }
+    }
+
+    /** 歌单封面提取线程（低优先级，行级任务短小） */
+    private final java.util.concurrent.ExecutorService coverExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** 歌单列表适配器 */
+    private class PlaylistListAdapter extends RecyclerView.Adapter<PlaylistVH> {
+
+        @Override
+        public PlaylistVH onCreateViewHolder(ViewGroup parent, int viewType) {
+            return new PlaylistVH(LayoutInflater.from(MainActivity.this)
+                    .inflate(R.layout.item_playlist, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(final PlaylistVH h, int position) {
+            final PlaylistStore.Playlist p = playlists.get(position);
+            final boolean isFav = PlaylistStore.isFavorite(p);
+            // 兜底色块+首字（封面未加载/无匹配时保持这个状态）
+            // 默认歌单：置空首字，头像换官方「我喜欢的音乐」封面风格（粉白渐变+红心）
+            h.avatar.setText(isFav ? "" : (p.name.isEmpty() ? "♪" : p.name.substring(0, 1)));
+            android.graphics.drawable.GradientDrawable bg;
+            if (isFav) {
+                // 粉白→浅粉红对角渐变（官方封面基调）：fav 背景回归纯渐变，
+                // 红心居中直叠（信封样式已撤）
+                bg = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xFFF8DEDE, 0xFFF1B0B4});
+            } else {
+                bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(p.color);
+            }
+            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(dp(8));
+            h.avatar.setBackground(bg);
+            h.avatar.setVisibility(View.VISIBLE);
+            h.cover.setImageResource(R.drawable.wyy_cover_blank);
+            // 自定义封面优先（详情页相册选图，base64 解码，量小直接同步解）；
+            // 解码失败回退首曲封面/色块
+            if (!isFav && p.cover != null) {
+                try {
+                    byte[] cv = android.util.Base64.decode(p.cover, android.util.Base64.NO_WRAP);
+                    Bitmap cb = android.graphics.BitmapFactory.decodeByteArray(cv, 0, cv.length);
+                    if (cb != null) {
+                        h.avatar.setVisibility(View.GONE);
+                        h.cover.setImageBitmap(cb);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            // 默认歌单：官方红心（ic_wyy_fav_music）染品牌红，盖粉白渐变底最上层；
+            // 其余歌单 icon 层复位隐藏（RecyclerView 复用保护）
+            if (isFav) {
+                h.icon.setImageResource(R.drawable.ic_wyy_fav_music);
+                // 淡红（比对官方封面红心观感，比品牌红 C20C0C 浅一档）
+                h.icon.setColorFilter(0xFFEC4141, android.graphics.PorterDuff.Mode.SRC_IN);
+                h.icon.setVisibility(View.VISIBLE);
+                // 方案A：右下角小白心角标（与主心同源矢量，白色）
+                h.iconBadge.setVisibility(View.VISIBLE);
+            } else {
+                h.icon.setVisibility(View.GONE);
+                h.iconBadge.setVisibility(View.GONE);
+            }
+            // 首曲封面 = 默认封面（本地能匹配到的第一首；异步提取，tag 防重用错位）。
+            // 默认歌单不走首曲封面：头像固定粉白渐变+官方红心；自定义封面已设则跳过
+            final String tag = p.id + ":" + p.entries.size();
+            h.cover.setTag(tag);
+            if (!isFav && p.cover == null && !p.entries.isEmpty() && musicService != null) {
+                for (final PlaylistStore.Entry e : p.entries) {
+                    final LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
+                    if (bean != null && bean.getPath() != null) {
+                        coverExecutor.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                final Bitmap result = CoverLoader.load(MainActivity.this, bean);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (result != null && h.cover != null
+                                                && tag.equals(h.cover.getTag())) {
+                                            h.cover.setImageBitmap(result);
+                                            h.avatar.setVisibility(View.GONE);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                        break; // 只取第一首匹配到的
+                    }
+                }
+            }
+            h.name.setText(p.name);
+            java.text.SimpleDateFormat f =
+                    new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA);
+            h.sub.setText(p.entries.size() + " 首 · " + f.format(new java.util.Date(p.createdAt)));
+            h.itemView.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openPlaylistDetail(p.id);
+                }
+            });
+            h.more.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showPlaylistItemMenu(h.more, p);
+                }
+            });
+            // 心动（仅默认歌单）：随机播放喜欢的音乐；图标态随心动模式
+            // （激活=红 EC4141，未激活=灰 B4B4B4，尺寸 28dp）
+            h.heartbeat.setVisibility(isFav ? View.VISIBLE : View.GONE);
+            if (isFav) {
+                updateHeartbeatIcon(h.heartbeat);
+                h.heartbeat.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        shufflePlayFavorite(p);
+                    }
+                });
+            } else {
+                h.heartbeat.setOnClickListener(null);
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return playlists == null ? 0 : playlists.size();
+        }
+    }
+
+    private static class PlaylistVH extends RecyclerView.ViewHolder {
+        TextView avatar, name, sub;
+        ImageView more;
+        ImageView icon; // 默认歌单主红心层（item_playlist_icon，favorite 时显示）
+        ImageView iconBadge; // 方案A：右下角小白心角标（item_playlist_icon_badge）
+        ImageView heartbeat; // 心动按钮（仅 favorite：随机播放喜欢的音乐）
+        com.google.android.material.imageview.ShapeableImageView cover;
+
+        PlaylistVH(View v) {
+            super(v);
+            avatar = v.findViewById(R.id.item_playlist_avatar);
+            name = v.findViewById(R.id.item_playlist_name);
+            sub = v.findViewById(R.id.item_playlist_sub);
+            more = v.findViewById(R.id.item_playlist_more);
+            cover = v.findViewById(R.id.item_playlist_cover);
+            icon = v.findViewById(R.id.item_playlist_icon);
+            iconBadge = v.findViewById(R.id.item_playlist_icon_badge);
+            heartbeat = v.findViewById(R.id.item_playlist_heartbeat);
+        }
+    }
+
+    /** 打开歌单详情（独立页，与组内页同款带返回键） */
+    private void openPlaylistDetail(String playlistId) {
+        startActivity(new Intent(this, PlaylistDetailActivity.class)
+                .putExtra(PlaylistDetailActivity.EXTRA_ID, playlistId));
+    }
+
+    /** 歌单行三点菜单：重命名 / 导出 / 删除（默认歌单不可改不可删，只留导出）。
+     *  图标：导出=官方分享箭头（ic_wyy_share）、删除=官方删除（ic_wyy_delete）；
+     *  重命名暂无官方图标不配（拒绝自绘）；tint 规则与曲库三点菜单同款（日夜自适应） */
+    private void showPlaylistItemMenu(View anchor, final PlaylistStore.Playlist p) {
+        androidx.appcompat.widget.PopupMenu pm =
+                new androidx.appcompat.widget.PopupMenu(this, anchor);
+        pm.getMenu().add(0, 1, 1, "导出");
+        if (!PlaylistStore.isFavorite(p)) {
+            pm.getMenu().add(0, 0, 0, "重命名");
+            pm.getMenu().add(0, 2, 2, "删除");
+        }
+        pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_share);
+        if (pm.getMenu().findItem(2) != null) {
+            pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_delete);
+        }
+        // 重命名：暂无官方图标，统一并号占位
+        if (pm.getMenu().findItem(0) != null) {
+            pm.getMenu().findItem(0).setIcon(R.drawable.ic_hash);
+        }
+        setMenuIconsVisible(pm.getMenu());
+        pm.setOnMenuItemClickListener(new androidx.appcompat.widget.PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                if (item.getItemId() == 0) {
+                    showRenamePlaylistDialog(p);
+                } else if (item.getItemId() == 1) {
+                    exportPlaylist(p);
+                } else if (item.getItemId() == 2) {
+                    confirmDeletePlaylist(p);
+                }
+                return true;
+            }
+        });
+        pm.show();
+    }
+
+    private void showRenamePlaylistDialog(final PlaylistStore.Playlist p) {
+        final EditText et = new EditText(this);
+        et.setText(p.name);
+        et.setSelection(et.getText().length());
+        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("重命名歌单")
+                .setView(wrapEdit(et))
+                .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String n = et.getText().toString().trim();
+                        if (!n.isEmpty()) {
+                            p.name = n;
+                            PlaylistStore.update(MainActivity.this, p);
+                            reloadPlaylists();
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void exportPlaylist(PlaylistStore.Playlist p) {
+        String json = PlaylistStore.exportJson(this, p.id);
+        if (json == null) {
+            Toast.makeText(this, "导出失败", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("application/json");
+        it.putExtra(Intent.EXTRA_TITLE,
+                (p.name == null || p.name.isEmpty() ? "playlist"
+                        : p.name.replaceAll("[\\\\/:*?\"<>|]", "_")) + ".json");
+        pendingExportJson = json;
+        startActivityForResult(it, REQ_EXPORT_PLAYLIST);
+    }
+
+    private void confirmDeletePlaylist(final PlaylistStore.Playlist p) {
+        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("删除歌单")
+                .setMessage("确定删除「" + p.name + "」？（仅删歌单，不动歌曲文件）")
+                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        PlaylistStore.delete(MainActivity.this, p.id);
+                        reloadPlaylists();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 }

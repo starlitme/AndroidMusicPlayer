@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 分享路径：覆盖外部存储根（本地音乐路径 /storage/emulated/0/...） -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path
+            name="ext_storage"
+            path="."/>
+    <external-files-path
+            name="ext_files"
+            path="."/>
+</paths>

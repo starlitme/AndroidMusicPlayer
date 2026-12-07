@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组内页歌曲列表卡片背景：中段行（矩形，上下行无缝拼接） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/group_card_bg"/>
+</shape>

@@ -1,297 +1,496 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 网易云本地音乐页结构：标题栏 + 列表 + 迷你播放条 -->
-<LinearLayout
+<!-- 本地音乐主页（单页双内容区：主页内容 / 歌单页，同页内切换——
+     底部导航与悬浮迷你栏不动）。悬浮迷你栏为 FrameLayout 上层元素。 -->
+<FrameLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:app="http://schemas.android.com/apk/res-auto"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
         android:fitsSystemWindows="true"
-        android:background="@color/black_light">
+        android:background="@color/black_light"
+        android:id="@+id/local_music_root">
 
-    <!-- 标题栏（两态：标题态 / 搜索态） -->
+    <!-- 主体：内容区（主页/歌单互斥），底栏已悬浮化（见 root 层 bottom_nav）；
+         列表满屏延伸到底（不再整块让位），尾部可见性由各 RecyclerView 自身的
+         clipToPadding=false + paddingBottom 保证（滚动时最后一行滚出浮层区） -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@color/black"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
-        <!-- 标题态 -->
+        <!-- 主页内容区（标题+Tab+工具栏+列表与索引条）：歌单态下整体隐藏 -->
         <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:id="@+id/local_music_title_normal">
-
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="本地音乐"
-                    android:textSize="19sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/white"/>
-
-            <Space
-                    android:layout_width="0dp"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"/>
-
-            <ImageView
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:layout_marginRight="10dp"
-                    android:id="@+id/local_music_iv_search"
-                    android:src="@drawable/ic_search"
-                    android:tint="@color/back_icon"
-                    android:padding="6dp"
-                    android:contentDescription="@null"/>
-
-            <ImageView
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:id="@+id/local_music_iv_settings"
-                    android:src="@drawable/ic_settings"
-                    android:tint="@color/white"
-                    android:padding="6dp"
-                    android:contentDescription="@null"/>
-        </LinearLayout>
-
-        <!-- 搜索态（默认隐藏） -->
-        <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone"
-                android:id="@+id/local_music_title_search">
-
-            <EditText
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:layout_gravity="center_vertical"
-                    android:layout_marginRight="64dp"
-                    android:id="@+id/local_music_search_et"
-                    android:background="@drawable/search_box_bg"
-                    android:paddingLeft="14dp"
-                    android:paddingRight="14dp"
-                    android:singleLine="true"
-                    android:textSize="14sp"
-                    android:textColor="@color/white"
-                    android:textColorHint="@color/grey_light"
-                    android:hint="搜索本地歌曲 / 歌手 / 专辑"/>
-
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_gravity="center_vertical|end"
-                    android:gravity="center"
-                    android:id="@+id/local_music_search_cancel"
-                    android:text="取消"
-                    android:textSize="15sp"
-                    android:textColor="@color/white"
-                    android:paddingLeft="12dp"/>
-        </FrameLayout>
-    </LinearLayout>
-
-    <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/divider"/>
-
-    <!-- 四分页 Tab：单曲（默认/当前列表形态）| 歌手 | 专辑 | 文件夹 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:orientation="horizontal"
-            android:id="@+id/local_music_tabs">
-
-        <!-- 每个 Tab：文字 + 底部 2dp 指示条（选中红、未选无条灰字） -->
-        <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:background="?attr/selectableItemBackground"
-                android:id="@+id/local_music_tab_single">
-            <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="单曲"
-                    android:textSize="14sp"
-                    android:id="@+id/local_music_tab_single_text"/>
-            <View
-                    android:layout_width="match_parent"
-                    android:layout_height="2dp"
-                    android:layout_marginTop="5dp"
-                    android:id="@+id/local_music_tab_single_bar"/>
-        </LinearLayout>
-
-        <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:background="?attr/selectableItemBackground"
-                android:id="@+id/local_music_tab_artist">
-            <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="歌手"
-                    android:textSize="14sp"
-                    android:id="@+id/local_music_tab_artist_text"/>
-            <View
-                    android:layout_width="match_parent"
-                    android:layout_height="2dp"
-                    android:layout_marginTop="5dp"
-                    android:id="@+id/local_music_tab_artist_bar"/>
-        </LinearLayout>
-
-        <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:background="?attr/selectableItemBackground"
-                android:id="@+id/local_music_tab_album">
-            <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="专辑"
-                    android:textSize="14sp"
-                    android:id="@+id/local_music_tab_album_text"/>
-            <View
-                    android:layout_width="match_parent"
-                    android:layout_height="2dp"
-                    android:layout_marginTop="5dp"
-                    android:id="@+id/local_music_tab_album_bar"/>
-        </LinearLayout>
-
-        <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:background="?attr/selectableItemBackground"
-                android:id="@+id/local_music_tab_folder">
-            <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="文件夹"
-                    android:textSize="14sp"
-                    android:id="@+id/local_music_tab_folder_text"/>
-            <View
-                    android:layout_width="match_parent"
-                    android:layout_height="2dp"
-                    android:layout_marginTop="5dp"
-                    android:id="@+id/local_music_tab_folder_bar"/>
-        </LinearLayout>
-    </LinearLayout>
-
-    <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/divider"/>
-
-    <!-- 列表工具栏：播放全部（官方播放图标，计数括号随文案） | 排序 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:id="@+id/local_music_toolbar">
-
-        <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="?attr/selectableItemBackground"
-                android:id="@+id/local_music_btn_play_all">
-
-            <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:src="@drawable/ic_wyy_play"
-                    android:tint="@color/neteas_red"
-                    android:contentDescription="@null"/>
-
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="6dp"
-                    android:id="@+id/local_music_play_all_text"
-                    android:text="播放全部（共 0 首）"
-                    android:textSize="14sp"
-                    android:textColor="@color/neteas_red"/>
-        </LinearLayout>
-
-        <Space
-                android:layout_width="0dp"
                 android:layout_height="0dp"
-                android:layout_weight="1"/>
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:id="@+id/local_music_content_home">
 
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:id="@+id/local_music_btn_sort"
-                android:text="排序：默认"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"
-                android:background="?attr/selectableItemBackground"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"/>
+            <!-- 标题栏（两态：标题态/搜索态） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/black"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <!-- 标题态 -->
+                <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:id="@+id/local_music_title_normal">
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="曲库"
+                            android:textSize="19sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/white"/>
+
+                    <Space
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1"/>
+
+                    <ImageView
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginRight="10dp"
+                            android:id="@+id/local_music_iv_search"
+                            android:src="@drawable/ic_search"
+                            android:tint="@color/back_icon"
+                            android:padding="6dp"
+                            android:contentDescription="@null"/>
+
+                    <ImageView
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:id="@+id/local_music_iv_settings"
+                            android:src="@drawable/ic_settings"
+                            android:tint="@color/white"
+                            android:padding="6dp"
+                            android:contentDescription="@null"/>
+                </LinearLayout>
+
+                <!-- 搜索态（默认隐藏） -->
+                <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:visibility="gone"
+                        android:id="@+id/local_music_title_search">
+
+                    <EditText
+                            android:layout_width="match_parent"
+                            android:layout_height="36dp"
+                            android:layout_gravity="center_vertical"
+                            android:layout_marginRight="64dp"
+                            android:id="@+id/local_music_search_et"
+                            android:background="@drawable/search_box_bg"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:singleLine="true"
+                            android:textSize="14sp"
+                            android:textColor="@color/white"
+                            android:textColorHint="@color/grey_light"
+                            android:hint="搜索歌曲 / 歌手 / 专辑"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:layout_gravity="center_vertical|end"
+                            android:gravity="center"
+                            android:id="@+id/local_music_search_cancel"
+                            android:text="取消"
+                            android:textSize="15sp"
+                            android:textColor="@color/white"
+                            android:paddingLeft="12dp"/>
+                </FrameLayout>
+
+                <!-- 多选态（默认隐藏；长按单曲列表进入）：
+                     已选 N 首 | 全选 | 加入歌单 | 取消 -->
+                <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:visibility="gone"
+                        android:id="@+id/local_music_title_select">
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="已选 0 首"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/white"
+                            android:id="@+id/local_music_select_count"/>
+
+                    <Space
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:gravity="center"
+                            android:text="全选"
+                            android:textSize="15sp"
+                            android:textColor="@color/white"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:id="@+id/local_music_select_all"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:gravity="center"
+                            android:text="加入歌单"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/neteas_red"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:id="@+id/local_music_select_add"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:gravity="center"
+                            android:text="取消"
+                            android:textSize="15sp"
+                            android:textColor="@color/white"
+                            android:paddingLeft="12dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:id="@+id/local_music_select_cancel"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/divider"/>
+
+            <!-- 四分页 Tab：单曲|歌手|专辑|文件夹 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:orientation="horizontal"
+                    android:id="@+id/local_music_tabs">
+
+                <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_horizontal"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/local_music_tab_single">
+                    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="单曲"
+                            android:textSize="14sp"
+                            android:id="@+id/local_music_tab_single_text"/>
+                    <View
+                            android:layout_width="match_parent"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="5dp"
+                            android:id="@+id/local_music_tab_single_bar"/>
+                </LinearLayout>
+
+                <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_horizontal"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/local_music_tab_artist">
+                    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="歌手"
+                            android:textSize="14sp"
+                            android:id="@+id/local_music_tab_artist_text"/>
+                    <View
+                            android:layout_width="match_parent"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="5dp"
+                            android:id="@+id/local_music_tab_artist_bar"/>
+                </LinearLayout>
+
+                <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_horizontal"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/local_music_tab_album">
+                    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="专辑"
+                            android:textSize="14sp"
+                            android:id="@+id/local_music_tab_album_text"/>
+                    <View
+                            android:layout_width="match_parent"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="5dp"
+                            android:id="@+id/local_music_tab_album_bar"/>
+                </LinearLayout>
+
+                <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:gravity="center_horizontal"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/local_music_tab_folder">
+                    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="文件夹"
+                            android:textSize="14sp"
+                            android:id="@+id/local_music_tab_folder_text"/>
+                    <View
+                            android:layout_width="match_parent"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="5dp"
+                            android:id="@+id/local_music_tab_folder_bar"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 工具栏：播放全部 | 排序（分组 Tab 时隐藏，Java 控制） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:id="@+id/local_music_toolbar"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/local_music_btn_play_all">
+
+                    <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:src="@drawable/ic_wyy_play"
+                            android:tint="@color/neteas_red"
+                            android:contentDescription="@null"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:id="@+id/local_music_play_all_text"
+                            android:text="播放全部（共 0 首）"
+                            android:textSize="14sp"
+                            android:textColor="@color/neteas_red"/>
+                </LinearLayout>
+
+                <Space
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:id="@+id/local_music_btn_sort"
+                        android:text="排序：默认"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"
+                        android:background="?attr/selectableItemBackground"
+                        android:paddingLeft="12dp"
+                        android:paddingRight="12dp"/>
+            </LinearLayout>
+
+            <!-- 音乐列表（含索引条与气泡覆盖层） -->
+            <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                <!-- 满屏延伸：clipToPadding=false + 底 padding 140dp，静止时列表铺到屏幕底，
+                     滚到底时末行完整露出在悬浮迷你栏+底栏之上 -->
+                <androidx.recyclerview.widget.RecyclerView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:overScrollMode="never"
+                        android:clipToPadding="false"
+                        android:paddingBottom="140dp"
+                        android:id="@+id/local_music_rv"/>
+
+                <com.starlitme.musicplayer.SideIndexBar
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="end"
+                        android:visibility="gone"
+                        android:id="@+id/local_music_side_index"/>
+
+                <TextView
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:layout_marginEnd="40dp"
+                        android:background="@drawable/index_bubble_bg"
+                        android:gravity="center"
+                        android:textSize="30sp"
+                        android:textStyle="bold"
+                        android:textColor="#FFFFFFFF"
+                        android:visibility="gone"
+                        android:id="@+id/local_music_bubble"/>
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- 歌单内容区（与主页互斥；默认隐藏） -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:id="@+id/local_music_content_playlist">
+
+            <!-- 歌单标题栏：歌单 | 导入 | 新建 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/black"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="10dp">
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="歌单"
+                        android:textSize="19sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:gravity="center"
+                        android:text="导入"
+                        android:textSize="15sp"
+                        android:textColor="@color/neteas_red"
+                        android:paddingLeft="10dp"
+                        android:paddingRight="10dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/playlist_import"/>
+
+                <!-- 新建歌单：纯文字（与“导入”同款样式） -->
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:gravity="center"
+                        android:text="新建"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/neteas_red"
+                        android:paddingLeft="10dp"
+                        android:paddingRight="10dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:id="@+id/playlist_create"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/divider"/>
+
+            <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:overScrollMode="never"
+                        android:clipToPadding="false"
+                        android:paddingBottom="140dp"
+                        android:id="@+id/playlist_rv"/>
+
+                <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:orientation="vertical"
+                        android:gravity="center"
+                        android:id="@+id/playlist_empty">
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="还没有歌单"
+                            android:textSize="15sp"
+                            android:textColor="@color/grey_light"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="点右上角新建，或在歌曲菜单里加入歌单"
+                            android:textSize="12sp"
+                            android:textColor="@color/grey_light"/>
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- 音乐列表（FrameLayout 包裹：分组 Tab 时右侧覆盖快速索引条与导航气泡） -->
-    <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-        <androidx.recyclerview.widget.RecyclerView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:overScrollMode="never"
-                android:id="@+id/local_music_rv"/>
-
-        <!-- 分组页右侧拼音首字母快速索引条（自绘，仅歌手/专辑/文件夹 Tab 显示） -->
-        <com.starlitme.musicplayer.SideIndexBar
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:layout_gravity="end"
-                android:visibility="gone"
-                android:id="@+id/local_music_side_index"/>
-
-        <!-- 索引条触摸气泡：跟随手指 y 显示当前字母（红底白字固定配色，与主题无关） -->
-        <TextView
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="40dp"
-                android:background="@drawable/index_bubble_bg"
-                android:gravity="center"
-                android:textSize="30sp"
-                android:textStyle="bold"
-                android:textColor="#FFFFFFFF"
-                android:visibility="gone"
-                android:id="@+id/local_music_bubble"/>
-    </FrameLayout>
-
-    <!-- 迷你播放栏（共享布局 view_mini_bar：点击进播放页，左右滑切歌，按钮组 播放/下一首/列表） -->
+    <!-- 悬浮迷你播放栏（胶囊：左黑胶圆凸/右对称圆边，浮于内容之上，
+         悬浮底栏上方；布局细节 view_floating_mini_bar） -->
     <include
-            android:id="@+id/local_music_mini_bar"
-            layout="@layout/view_mini_bar"/>
-</LinearLayout>
+            android:id="@+id/local_music_floating_bar"
+            layout="@layout/view_floating_mini_bar"/>
+
+    <!-- 悬浮底部导航（胶囊，root 层叠底）：距屏底 8dp，底部居中。
+         注意：include 的宽高必写且会覆盖内布局根的尺寸——高度 64dp 以此处为准
+         （view_bottom_nav 根里写的 64dp 会被覆盖，仅作文档），宽度 wrap 即内容宽 -->
+    <include
+            android:id="@+id/local_music_bottom_nav"
+            layout="@layout/view_bottom_nav"
+            android:layout_width="wrap_content"
+            android:layout_height="64dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="8dp"/>
+
+    <!-- 底栏遮罩拦截层：整行覆盖底栏及其下方区域（高 72dp，clickable=true
+         吃掉胶囊下方与两侧的误触 tap；列表只是滚不动此区域，滚动不受影响） -->
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:layout_gravity="bottom"
+            android:layout_marginBottom="4dp"
+            android:clickable="true"
+            android:focusable="false"
+            android:background="@null"
+            android:id="@+id/local_music_nav_guard"/>
+</FrameLayout>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 卡片末行选中态（下两角圆） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/group_card_bg_sel"/>
+    <corners android:bottomLeftRadius="12dp" android:bottomRightRadius="12dp"/>
+</shape>

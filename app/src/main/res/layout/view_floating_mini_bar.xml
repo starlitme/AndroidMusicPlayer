@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 悬浮迷你播放栏（胶囊造型）：
+     左端黑胶唱片圆盘凸出（半嵌），右端对称位置圆角收边。内容结构
+     与 view_mini_bar 一致（黑胶旋转/跑马灯/按钮组），差异在外形：
+     - 不再通栏贴底，改为悬浮：layout_gravity=bottom|center_horizontal，
+       marginBottom=80dp（让开悬浮底部导航 64dp + 8dp 底边距 + 8dp 间隙；
+       组内页/歌单详情页无底栏，Java 侧 setPaddingRelative 覆盖为 16dp）
+     - 背景胶囊 drawable（floating_mini_bar_bg）：左端圆形收口内嵌黑胶、
+       右端半圆对称；实际用整体圆角矩形（高 62dp → 圆角 31dp 全胶囊）+ 阴影 -->
+<FrameLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+    android:paddingLeft="10dp"
+    android:paddingRight="10dp"
+        android:paddingBottom="80dp"
+        android:id="@+id/floating_mini_bar_root"
+        android:clipToPadding="false"
+        android:clipChildren="false">
+
+    <!-- 胶囊主体：黑胶盘完全在胶囊内部，左缘贴胶囊左圆边（外缘与 30dp 圆弧
+         同心：黑胶 52dp 居中在 60dp 高胶囊里，左留 4dp），右端对称圆弧收边 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/floating_mini_bar_bg"
+            android:paddingLeft="4dp"
+            android:paddingRight="18dp"
+            android:elevation="6dp"
+            android:id="@+id/mini_bar">
+
+        <!-- 迷你黑胶（完全在胶囊内）：52dp 盘 + 居中封面，与旧迷你栏一致；
+             左缘距离胶囊左界 4dp——胶囊圆弧半径 30（60dp 高），黑胶圆心距左 4+26=30dp
+             与圆弧同心，视觉上黑胶外缘正好熔在左侧圆边上） -->
+        <FrameLayout
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:id="@+id/mini_bar_vinyl"
+                android:clipChildren="false">
+
+            <ImageView
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:src="@drawable/wyy_mini_vinyl_disc"
+                    android:contentDescription="@null"/>
+
+            <com.google.android.material.imageview.ShapeableImageView
+                    android:layout_width="34.7dp"
+                    android:layout_height="34.7dp"
+                    android:layout_gravity="center"
+                    android:id="@+id/mini_bar_cover"
+                    android:src="@drawable/wyy_cover_blank"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/CircleImage"
+                    android:contentDescription="@null"/>
+        </FrameLayout>
+
+        <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginLeft="10dp"
+                android:layout_marginRight="8dp">
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/mini_bar_song"
+                    android:textSize="15sp"
+                    android:textColor="@color/white"
+                    android:singleLine="true"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"/>
+
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="3dp">
+
+                <ImageView
+                        android:layout_width="wrap_content"
+                        android:layout_height="12dp"
+                        android:id="@+id/mini_bar_quality_icon"
+                        android:adjustViewBounds="true"
+                        android:src="@drawable/ic_wyy_sq"
+                        android:visibility="gone"
+                        android:contentDescription="@null"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="12dp"
+                        android:id="@+id/mini_bar_quality_text"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:paddingLeft="2dp"
+                        android:paddingRight="2dp"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/grey_light"
+                        android:background="@drawable/bg_quality_tag_outline"
+                        android:visibility="gone"/>
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:id="@+id/mini_bar_singer"
+                        android:layout_marginLeft="4dp"
+                        android:textSize="12sp"
+                        android:textColor="@color/grey_light"
+                        android:singleLine="true"
+                        android:ellipsize="marquee"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <ImageView
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:id="@+id/mini_bar_play"
+                android:src="@drawable/ic_wyy_play"
+                android:tint="@color/white"
+                android:padding="5dp"
+                android:layout_marginRight="10dp"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:id="@+id/mini_bar_next"
+                android:src="@drawable/ic_wyy_next"
+                android:tint="@color/white"
+                android:padding="5dp"
+                android:layout_marginRight="10dp"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:id="@+id/mini_bar_playlist"
+                android:src="@drawable/ic_wyy_playlist"
+                android:tint="@color/white"
+                android:padding="5dp"
+                android:contentDescription="@null"/>
+    </LinearLayout>
+</FrameLayout>

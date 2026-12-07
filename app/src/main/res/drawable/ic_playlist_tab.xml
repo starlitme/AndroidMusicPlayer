@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌单 Tab 图标：列表+音符（Material playlist_play 风格矢量） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="24dp"
+        android:height="24dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+    <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M19,9h-4v3.44c-0.31,-0.18 -0.65,-0.3 -1,-0.3 -1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2V6h3V9zM4,6h9v2H4V6zM4,11h7v2H4V11zM4,16h9v2H4V16z"/>
+</vector>

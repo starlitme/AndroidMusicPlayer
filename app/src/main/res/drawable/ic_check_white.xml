@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 白色对勾（选中态标记）：两段折线，与红底圆叠用（多选选中、加入歌单批量选择等）。
+      按 Material 规格补绘（同 ic_more_vert 口径），tint 可覆盖 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+            android:pathData="M5,12.5 L10,17.5 L19,7"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000"/>
+</vector>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 标签页封面操作按钮：红色实心圆角胶囊（次按钮红字白底描边太素，实心块与状态文字拉开视觉差异） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#1FDE6447"/>
+    <corners android:radius="16dp"/>
+</shape>

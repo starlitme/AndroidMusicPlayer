@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组内页列表头部：116dp 大封面 + 组名/tab·N首（取色背景只在此区域可见，
+     播放全部/排序已挪进歌曲列表卡片首行 item_group_play_all）。
+     作为 ConcatAdapter 第一段挂在列表顶部，随列表滚动 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp"
+        android:paddingTop="16dp">
+
+    <!-- 封面 + 信息行 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+        <!-- 大封面 116dp（8dp 圆角）：组内第一首匹配歌曲的内嵌封面（专辑组=专辑封面），
+             加载中/无封面退化色块+首字 -->
+        <FrameLayout
+                android:layout_width="116dp"
+                android:layout_height="116dp">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/wyy_cover_blank"
+                    app:shapeAppearanceOverlay="@style/RoundedSquare16"
+                    android:id="@+id/gh_cover"/>
+
+            <TextView
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
+                    android:gravity="center"
+                    android:textSize="38sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFFFF"
+                    android:id="@+id/gh_avatar"/>
+        </FrameLayout>
+
+        <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginLeft="16dp"
+                android:layout_marginRight="4dp">
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/white"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:lineSpacingExtra="3dp"
+                    android:id="@+id/gh_name"/>
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"
+                    android:id="@+id/gh_count"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

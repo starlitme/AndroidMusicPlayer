@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌单详情页卡片首行：播放全部（无排序键，组内版差异项）。卡片满宽贴屏幕边，
+     上两角圆 12dp+后续歌曲段平接；文字色随日夜双态（menu_text），
+     红渐变圆键保持官方样式（三件套+白三角 6.5dp padding） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:background="@drawable/group_card_top">
+
+    <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:id="@+id/ppa_row">
+
+        <FrameLayout
+                android:layout_width="32dp"
+                android:layout_height="32dp">
+
+            <View
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/wyy_play_button_bg_selector"/>
+
+            <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:scaleType="fitCenter"
+                    android:padding="6.5dp"
+                    android:src="@drawable/ic_wyy_play"
+                    android:contentDescription="@null"/>
+        </FrameLayout>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/menu_text"
+                android:id="@+id/ppa_text"/>
+    </LinearLayout>
+
+    <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"/>
+</LinearLayout>

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌单详情页列表头部（网易云风格）：116dp 大封面 + 歌单名/数量（取色背景
+      只在此区域可见；播放全部已挪进歌曲列表卡片首行 item_playlist_play_all）。
+      作为 RecyclerView 第 0 项随列表滚动 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp"
+        android:paddingTop="16dp">
+
+    <!-- 封面 + 信息行 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+        <!-- 大封面 116dp（8dp 圆角与歌单列表头像统一）：
+             兜底色块层 + 图片层（Java 按 自定义封面/首曲封面/色块+首字 三档切换） -->
+        <FrameLayout
+                android:layout_width="116dp"
+                android:layout_height="116dp">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/wyy_cover_blank"
+                    app:shapeAppearanceOverlay="@style/RoundedSquare16"
+                    android:id="@+id/plh_cover"/>
+
+            <TextView
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
+                    android:gravity="center"
+                    android:textSize="38sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFFFF"
+                    android:id="@+id/plh_avatar"/>
+
+            <!-- 默认歌单红心层（fav：粉渐变底上居中淡红心） -->
+            <ImageView
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
+                    android:scaleType="fitCenter"
+                    android:padding="32dp"
+                    android:visibility="gone"
+                    android:contentDescription="@null"
+                    android:id="@+id/plh_icon"/>
+        </FrameLayout>
+
+        <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginLeft="16dp"
+                android:layout_marginRight="4dp">
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/white"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:lineSpacingExtra="3dp"
+                    android:id="@+id/plh_name"/>
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"
+                    android:id="@+id/plh_count"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

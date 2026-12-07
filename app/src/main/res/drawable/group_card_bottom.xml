@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组内页歌曲列表卡片背景：末行（下两角圆、弧朝外） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/group_card_bg"/>
+    <corners android:bottomLeftRadius="12dp" android:bottomRightRadius="12dp"/>
+</shape>

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌单列表行：封面（默认第一首歌的封面，加载前/无匹配时退化色块+首字）
+     | 歌单名+数量与日期 | 三点 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="72dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="6dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:background="?attr/selectableItemBackground">
+
+    <!-- 头像：48dp 圆角方形（8dp 圆角）。默认歌单色块+歌名首字，
+          Java 侧异步取第一首匹配歌曲的内嵌封面成功后替换；
+          默认歌单（我喜欢的音乐）不走首曲封面，此位置预留给将来的专属图标 -->
+    <FrameLayout
+            android:layout_width="48dp"
+            android:layout_height="48dp">
+
+        <com.google.android.material.imageview.ShapeableImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/wyy_cover_blank"
+                app:shapeAppearanceOverlay="@style/RoundedSquare16"
+                android:id="@+id/item_playlist_cover"/>
+
+        <!-- 色块兑底层（无封面时显示色块+首字；有封面时被 Java 隐藏） -->
+        <TextView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFFFF"
+                android:id="@+id/item_playlist_avatar"/>
+
+        <!-- 默认歌单红心层（favorite 时 Java 显示）：官方红心染淡红 #EC4141 主心居中，
+             fitCenter+6dp padding → 心 36dp 居中；右下角小白心角标见下（方案A） -->
+        <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:scaleType="fitCenter"
+                android:padding="6dp"
+                android:visibility="gone"
+                android:contentDescription="@null"
+                android:id="@+id/item_playlist_icon"/>
+
+        <!-- 方案A 角标小白心：容器 30dp 中实际绘制 14dp（右下内缩 0），
+             淡红主心的对比层，模拟官方封面右下小爱心 -->
+        <ImageView
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_gravity="bottom|end"
+                android:scaleType="fitXY"
+                android:paddingLeft="16dp"
+                android:paddingTop="16dp"
+                android:src="@drawable/ic_wyy_fav_music"
+                android:tint="#FFFFFFFF"
+                android:visibility="gone"
+                android:contentDescription="@null"
+                android:id="@+id/item_playlist_icon_badge"/>
+    </FrameLayout>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="8dp">
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="16sp"
+                android:textColor="@color/white"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:id="@+id/item_playlist_name"/>
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textSize="12sp"
+                android:textColor="@color/grey_light"
+                android:singleLine="true"
+                android:id="@+id/item_playlist_sub"/>
+    </LinearLayout>
+
+    <!-- 心动（仅默认歌单显示，Java 控制颜色/显隐）：随机播放「我喜欢的音乐」；
+         心动模式激活时红 EC4141，未激活灰 B4B4B4；图标 28dp（容器 44）-->
+    <ImageView
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="8dp"
+            android:src="@drawable/ic_wyy_heartbeat"
+            android:tint="#FFB4B4B4"
+            android:visibility="gone"
+            android:contentDescription="@null"
+            android:id="@+id/item_playlist_heartbeat"/>
+
+    <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:padding="10dp"
+            android:src="@drawable/ic_more_vert"
+            android:tint="@color/grey_light"
+            android:contentDescription="@null"
+            android:id="@+id/item_playlist_more"/>
+</LinearLayout>

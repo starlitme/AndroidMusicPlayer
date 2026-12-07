@@ -9,6 +9,42 @@
         android:clipChildren="false"
         android:background="@color/player_bg">
 
+        <!-- 沉浸式皮肤页（root 层，默认隐藏；皮肤键循环第三态）：
+              屏顶完整方形封面（WidthFitSquareLayout：高随宽、铺满屏宽、
+              fitCenter 不裁切）；封面从屏幕物理顶开始（root 层无 inset，
+              状态栏透明叠在封面顶部）。
+              渐变层=AMLL 雾化封面交叉淡化（屏高 35%→50% 处全浓，截图节奏），
+              融入 root 层雾化背景（模糊封面本身，非纯色）；
+              歌名/歌手贴屏幕左缘、钉屏高 52%（Java 设） -->
+        <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:visibility="gone"
+                android:id="@+id/now_playing_imm_page">
+
+            <com.starlitme.musicplayer.WidthFitSquareLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/now_playing_imm_cover_box">
+
+                <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/wyy_cover_blank"
+                        android:id="@+id/now_playing_imm_cover"
+                        android:contentDescription="@null"/>
+            </com.starlitme.musicplayer.WidthFitSquareLayout>
+
+            <!-- 交叉淡化层（自绘：位图模式画雾化封面 alpha 渐强，
+                 与 root 层雾化背景无缝衔接；纯色兜底） -->
+            <com.starlitme.musicplayer.EdgeFadeView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:id="@+id/now_playing_imm_fade"/>
+        </FrameLayout>
+
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -17,11 +53,14 @@
             android:fitsSystemWindows="true"
             android:gravity="center_horizontal">
 
+        <!-- 歌名/歌手行：顶边与返回键对齐（父容器已按状态栏 inset，marginTop 固定 12dp）。
+             宽度 222dp：屏幕 360dp 减去两侧返回/分享（各 24dp 图标+20dp 边距=44dp）再留余量，
+             不与两端按钮重叠；超出宽度即触发跑马灯（setSelected 已开） -->
         <TextView
-                android:layout_width="270dp"
+                android:layout_width="222dp"
                 android:layout_height="wrap_content"
                 android:id="@+id/now_playing_song"
-                android:layout_marginTop="40dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:text="@string/app_name"
                 android:textSize="20sp"
@@ -34,7 +73,7 @@
                 android:focusableInTouchMode="true"/>
 
         <TextView
-                android:layout_width="270dp"
+                android:layout_width="222dp"
                 android:layout_height="wrap_content"
                 android:id="@+id/now_playing_singer"
                 android:layout_marginTop="6dp"
@@ -119,17 +158,170 @@
                     android:contentDescription="@null"/>
         </FrameLayout>
 
-        <!-- 歌词页（默认隐藏；与唱片区切换显示；顶部留空避开返回键与歌名行） -->
+        <!-- QA 方形封面皮肤页（默认隐藏；皮肤键循环第二态）：
+             QQ 音乐风——封面置顶居中 276dp（24dp 大圆角）。只缩封面本身
+             （小窗 Java 按可用宽等比缩，文字不缩）；文字行独立平级布局
+             （switcher 直下，与沉浸式共用）。封面左右滑切歌。
+             （满宽 WidthFitSquare 版本试装后按用户要求回退） -->
+        <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:visibility="gone"
+                android:id="@+id/now_playing_qa_page">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                    android:layout_width="276dp"
+                    android:layout_height="276dp"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_marginTop="56dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/wyy_cover_blank"
+                    app:shapeAppearanceOverlay="@style/RoundedSquare24"
+                    android:id="@+id/now_playing_qa_cover"/>
+        </FrameLayout>
+
+        <!-- 沉浸式皮肤层已提升到 root 层（见文件开头）：主内容容器
+              fitsSystemWindows 的 padding 会把上移的封面裁掉，
+              必须放无 inset 的根层才能画进状态栏区域 -->
+
+        <!-- 歌名/歌手行（switcher 直下平级；QA 与沉浸两皮肤共用，
+             与方形皮肤同位：封面下方左对齐；topMargin 由 Java 按各皮肤封面底动态设） -->
+        <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_gravity="top|center_horizontal"
+                android:visibility="gone"
+                android:id="@+id/now_playing_qa_text">
+
+            <TextView
+                    android:layout_width="276dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="start"
+                    android:text="@string/app_name"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFF2F2F2"
+                    android:singleLine="true"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:id="@+id/now_playing_qa_song"/>
+
+            <TextView
+                    android:layout_width="276dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="start"
+                    android:textSize="14sp"
+                    android:textColor="#FFB4B4B4"
+                    android:singleLine="true"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:id="@+id/now_playing_qa_singer"/>
+        </LinearLayout>
+
+        <!-- 歌词页（默认隐藏；与唱片区切换显示）。
+             上下留白用控件自身 padding；LrcView onDraw 有硬裁剪（clipRect 到
+             padding 区），任何滚动位置都不会碰到底部控制区——
+             paddingBottom 6dp：可视区往下延展（末行可滚到贴近操作行上沿），
+             加操作行 marginTop 16 = 末行距五键仍有 22dp 空隙，不会碰到 -->
         <com.starlitme.musicplayer.LrcView
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:id="@+id/now_playing_lrc"
                 android:layout_gravity="center_horizontal"
-                android:layout_marginTop="48dp"
                 android:paddingLeft="32dp"
                 android:paddingRight="32dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="6dp"
                 android:visibility="gone"/>
         </FrameLayout>
+
+        <!-- 操作行：皮肤 | 收藏 | 喜欢 | 声音/静音 | 更多（进度条上方，喜欢居中）。
+     五键容器统一 44dp、图标统一 26dp（padding 9dp，恢复初版尺寸），Space 均分 → 键心等距；
+     音量图标内容实测偏左 1dp → +1dp 右移校准（静音态 Java 切 -0.5dp）；
+     五键统一次级灰 #FFB4B4B4（喜欢选中变淡红 #EC4141）；
+     收藏=官方“收藏到歌单”（歌单+加号，疏朗）；更多=横向三点（ic_wyy_more，用户指定恢复）；更多点开=歌曲文件详情；分享按钮在右上角（root 层） -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp"
+                android:paddingLeft="24dp"
+                android:paddingRight="24dp"
+                android:gravity="center_vertical">
+
+            <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_wyy_skin"
+                    android:tint="#FFB4B4B4"
+                    android:contentDescription="@null"
+                    android:id="@+id/now_playing_iv_skin"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_wyy_collect_playlist"
+                    android:tint="#FFB4B4B4"
+                    android:contentDescription="@null"
+                    android:id="@+id/now_playing_iv_collect"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_wyy_like"
+                    android:tint="#FFB4B4B4"
+                    android:contentDescription="@null"
+                    android:id="@+id/now_playing_iv_like"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_wyy_volume"
+                    android:tint="#FFB4B4B4"
+                    android:contentDescription="@null"
+                    android:id="@+id/now_playing_iv_sound"/>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <ImageView
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_wyy_more"
+                    android:tint="#FFB4B4B4"
+                    android:contentDescription="@null"
+                    android:id="@+id/now_playing_iv_more"/>
+        </LinearLayout>
 
         <!-- 进度条 -->
         <LinearLayout
@@ -169,8 +361,10 @@
                     android:textColor="#FF9B9B9B"/>
         </LinearLayout>
 
-        <!-- 控制按钮：5 键水平均分布局（两侧 mode/playlist 与中央三主键同层平铺，
-             间隔 weight 均分），大小与垂直位置不变；两端键 32dp、离屏缘 24dp -->
+        <!-- 控制按钮：5 键水平均分布局（容器 32/42/58/42/32 + weight 均分，
+             容器间距天然相等）；translationX 为内容居中校准偏移（按矢量实测
+             边界解算）：播放三角偏右−2.5、上下首向播放键收拢±1.25…
+             使可见笔画间距四段全等（≈Space+16.9dp，差≤0.4dp） -->
         <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -186,6 +380,7 @@
                     android:layout_height="32dp"
                     android:id="@+id/now_playing_iv_mode"
                     android:src="@drawable/ic_wyy_order"
+                    android:translationX="-0.4dp"
                     android:contentDescription="@null"/>
 
             <Space
@@ -198,6 +393,7 @@
                     android:layout_height="42dp"
                     android:id="@+id/now_playing_iv_last"
                     android:src="@drawable/ic_wyy_prev"
+                    android:translationX="4.25dp"
                     android:contentDescription="@null"/>
 
             <Space
@@ -210,6 +406,7 @@
                     android:layout_height="58dp"
                     android:id="@+id/now_playing_iv_play"
                     android:src="@drawable/ic_wyy_play"
+                    android:translationX="-2.5dp"
                     android:contentDescription="@null"/>
 
             <Space
@@ -222,6 +419,7 @@
                     android:layout_height="42dp"
                     android:id="@+id/now_playing_iv_next"
                     android:src="@drawable/ic_wyy_next"
+                    android:translationX="-4.25dp"
                     android:contentDescription="@null"/>
 
             <Space
@@ -234,6 +432,7 @@
                     android:layout_height="32dp"
                     android:id="@+id/now_playing_iv_playlist"
                     android:src="@drawable/ic_wyy_playlist"
+                    android:translationX="-0.4dp"
                     android:contentDescription="@null"/>
         </LinearLayout>
     </LinearLayout>
@@ -247,5 +446,16 @@
             android:layout_marginStart="20dp"
             android:layout_marginTop="40dp"
             android:src="@drawable/ic_player_back"
+            android:contentDescription="@null"/>
+
+    <!-- 分享按钮（右上角与返回键镜像对称：24dp、20dp 边距、白色，样式一致） -->
+    <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:id="@+id/now_playing_iv_share"
+            android:layout_gravity="top|end"
+            android:layout_marginEnd="20dp"
+            android:layout_marginTop="40dp"
+            android:src="@drawable/ic_wyy_share"
             android:contentDescription="@null"/>
 </FrameLayout>

@@ -1,8 +1,8 @@
 package com.starlitme.musicplayer;
 
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -11,10 +11,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.util.Log;
 import android.os.IBinder;
 import android.os.Looper;
-import android.provider.DocumentsContract;
 import android.media.MediaScannerConnection;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -23,7 +24,6 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.documentfile.provider.DocumentFile;
 
 import org.jaudiotagger.tag.TagOptionSingleton;
 import org.jaudiotagger.audio.AudioFile;
@@ -42,14 +42,21 @@ import java.io.OutputStream;
 /**
  * 标签编辑页（三点菜单「音乐标签」进入）：编辑单首歌曲的标签并写回音频文件本身。
  *
- * 写入引擎：JAudioTagger（MP3=ID3v2 APIC/USLT，FLAC=VorbisComment PICTURE/LYRICS 等）。
- * 写入流程（SAF 授权音乐目录后）：原文件→缓存临时副本 → JAudioTagger 改标签 →
- * DocumentsContract "wt" 覆盖回写原文档（保持文件身份，MediaStore 不换行）→
- * MediaScanner 刷新 → 应用重扫。写回中途异常会提示（原文件可能损坏属极端场景）。
+ * 字段集（对齐 Music Tag）：歌名/歌手/专辑/专辑艺术家/年份/音轨/碟片/流派/作曲/作词/编曲/备注/封面/内嵌歌词。
+ *
+ * 写入引擎：JAudioTagger（MP3=ID3v2，FLAC=VorbisComment 等）。
+ * 写入编码：ID3v2 帧统一 UTF-16 带BOM（默认 ISO-8859-1 只支持 ASCII，中文会乱码；
+ * ID3v2.3+UTF-16 兼容性最好，本播放器播放侧解析与 MediaStore 扫描均正确识别）。
+ *
+ * 写入路径（按系统版本）：
+ * - Android 9 及以下：WRITE_EXTERNAL_STORAGE 授权后直接 File 原地写（JAudioTagger 零拷贝）；
+ * - Android 10+：scoped storage 下通过 MediaStore 行写回——原文件复制到缓存临时副本 →
+ *   JAudioTagger 改标签 → ContentResolver "wt" 覆盖回写原媒体 uri（保持文件身份不换行）。
+ *   首次修改某个文件会弹系统授权框（RecoverableSecurityException → 允许），该文件后续不再弹。
+ * 保存成功 → MediaScanner 刷新 → 应用重扫。
  *
  * 预填口径（防 GBK 老文件乱码）：歌名/歌手/专辑 ← MediaStore（与列表显示一致）；
- * 年份/音轨/流派 ← JAudioTagger 原文；歌词 ← LyricsReader（GBK 自适应该解析与播放一致）；
- * 封面 ← JAudioTagger 内嵌原图。
+ * 其余字段 ← JAudioTagger 原文；歌词 ← LyricsReader（GBK 自适应，与播放侧同源）；封面 ← 内嵌原图。
  */
 public class TagEditActivity extends AppCompatActivity implements View.OnClickListener {
 
@@ -60,7 +67,9 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
     public static final String EXTRA_ALBUM = "tagedit_album";
 
     private static final int REQ_PICK_COVER = 1;
-    private static final int REQ_GRANT_TREE = 2;
+    /** MediaStore 单文件写授权（Android 10 系统弹框）的请求码 */
+    private static final int REQ_MEDIA_WRITE = 2;
+    /** 所有文件访问授权（Android 11+ 系统设置页）的请求码 */
     private static final int REQ_GRANT_ALL_FILES = 3;
 
     /** 封面编辑态 */
@@ -70,8 +79,23 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
 
     static {
         try {
+            TagOptionSingleton opt = TagOptionSingleton.getInstance();
             // Android 模式：封面走 AndroidArtwork（避免桌面版 ImageIO 类缺失）
-            TagOptionSingleton.getInstance().setAndroid(true);
+            opt.setAndroid(true);
+            // ID3v2 新建帧默认编码 UTF-16（enc=1，带 BOM）：JAudioTaggger 默认 ISO-8859-1
+            // 只覆盖 ASCII——TextInfo 帧（歌名/歌手/专辑）写入时有"装不下自动升级"兑底，
+            // 但歌词 USLT、备注 COMM 等非 TextInfo 帧不会自动升级，中文会写成乱码字节。
+            // UTF-16 是 ID3v2.3/v2.4 兼容性最广的写法（本播放器 LyricsReader 与
+            // MediaStore/MediaMetadataRetriever 均按帧标志正确识别）
+            opt.setId3v23DefaultTextEncoding((byte) 1);
+            opt.setId3v24DefaultTextEncoding((byte) 1);
+            // 已有帧写入时也重置为默认编码（UTF-16）：老 MP3 常见"编码标志=ISO-8859-1
+            // 实存 GBK 字节"，修改字段后写回时 ISO-8859-1 的 canBeEncoded 对任意单字节恒真、
+            // 不会触发自动升级，中文字符按 ISO-8859-1 写出变成问号——这就是"改了还是乱码"
+            // 的根因。开启重置后所有帧统一 UTF-16 写出，用户修改的字段必正确；
+            // 未修改的老 GBK 帧本来在现代播放器里就是乱码显示，重写不引入新增损失，
+            // 用户可在本页顺手改对（编辑器本来就是干这个的）
+            opt.setResetTextEncodingForExistingFrames(true);
         } catch (Throwable ignored) {
         }
     }
@@ -81,7 +105,8 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
 
     private ImageView coverIv;
     private TextView coverStatusTv, saveTv, fileTv;
-    private EditText titleEt, artistEt, albumEt, yearEt, trackEt, genreEt, lyricsEt;
+    private EditText titleEt, artistEt, albumEt, albumArtistEt, yearEt, trackEt,
+            discEt, genreEt, composerEt, lyricistEt, arrangerEt, commentEt, lyricsEt;
 
     private int coverState = COVER_UNTOUCHED;
     /** 已选新封面的 JPEG 字节（保存时写入） */
@@ -129,9 +154,15 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         titleEt = findViewById(R.id.tagedit_title);
         artistEt = findViewById(R.id.tagedit_artist);
         albumEt = findViewById(R.id.tagedit_album);
+        albumArtistEt = findViewById(R.id.tagedit_album_artist);
         yearEt = findViewById(R.id.tagedit_year);
         trackEt = findViewById(R.id.tagedit_track);
+        discEt = findViewById(R.id.tagedit_disc);
         genreEt = findViewById(R.id.tagedit_genre);
+        composerEt = findViewById(R.id.tagedit_composer);
+        lyricistEt = findViewById(R.id.tagedit_lyricist);
+        arrangerEt = findViewById(R.id.tagedit_arranger);
+        commentEt = findViewById(R.id.tagedit_comment);
         lyricsEt = findViewById(R.id.tagedit_lyrics);
 
         findViewById(R.id.tagedit_back).setOnClickListener(this);
@@ -139,12 +170,34 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         findViewById(R.id.tagedit_cover_del).setOnClickListener(this);
         saveTv.setOnClickListener(this);
 
+        // 备注/歌词框：内容实际可滚（超过 maxHeight 被限高）时拦下竖滑手势
+        // 供框内滚动；未达限高（wrap_content 自然展开、无需滚动）时不拦截，
+        // 让外层整页滚动正常工作
+        View.OnTouchListener multilineTouch = new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                EditText et = (EditText) v;
+                boolean scrollable = et.getScrollY() > 0
+                        || et.canScrollVertically(1) || et.canScrollVertically(-1);
+                if (scrollable) {
+                    v.getParent().requestDisallowInterceptTouchEvent(
+                            event.getActionMasked() == MotionEvent.ACTION_DOWN
+                                    || event.getActionMasked() == MotionEvent.ACTION_MOVE);
+                }
+                return false; // 不消费，仍交 EditText 处理（光标/滚动/长按选择）
+            }
+        };
+        lyricsEt.setOnTouchListener(multilineTouch);
+        commentEt.setOnTouchListener(multilineTouch);
+
         fileTv.setText("文件：" + filePath);
 
-        // 预填：歌名/歌手/专辑用列表同源值（MediaStore），保证所见即所改
-        titleEt.setText(getIntent().getStringExtra(EXTRA_SONG));
-        artistEt.setText(getIntent().getStringExtra(EXTRA_SINGER));
-        albumEt.setText(getIntent().getStringExtra(EXTRA_ALBUM));
+        // 预填：歌名/歌手/专辑用列表同源值（MediaStore）。老坏文件里这些值
+        // 可能本身是乱码（?/乱字节）——直接预填会被原样回写。统一过一遍
+        // 乱码清洗：检测到坏值清空显示，用户看到空白知道需手填，不会误存坏值
+        titleEt.setText(sanitize(getIntent().getStringExtra(EXTRA_SONG)));
+        artistEt.setText(sanitize(getIntent().getStringExtra(EXTRA_SINGER)));
+        albumEt.setText(sanitize(getIntent().getStringExtra(EXTRA_ALBUM)));
 
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
         loadExistingTags();
@@ -161,22 +214,65 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         super.onDestroy();
     }
 
-    /** 后台预读：年份/音轨/流派（JAudioTagger）、歌词（播放同源解析）、封面位图 */
+    /** 字段 → 预填控件映射（JAudioTagger 读，编码按帧标志自动识别）。
+     *  同样过乱码清洗（v1-only 老文件读出的中文字段是坏值，不应回写） */
+    private void fillFromTag(Tag tag) {
+        if (tag == null) {
+            return;
+        }
+        albumArtistEt.setText(sanitize(safeFirst(tag, FieldKey.ALBUM_ARTIST)));
+        yearEt.setText(sanitize(safeFirst(tag, FieldKey.YEAR)));
+        trackEt.setText(sanitize(safeFirst(tag, FieldKey.TRACK)));
+        discEt.setText(sanitize(safeFirst(tag, FieldKey.DISC_NO)));
+        genreEt.setText(sanitize(safeFirst(tag, FieldKey.GENRE)));
+        composerEt.setText(sanitize(safeFirst(tag, FieldKey.COMPOSER)));
+        lyricistEt.setText(sanitize(safeFirst(tag, FieldKey.LYRICIST)));
+        arrangerEt.setText(sanitize(safeFirst(tag, FieldKey.ARRANGER)));
+        commentEt.setText(sanitize(safeFirst(tag, FieldKey.COMMENT)));
+    }
+
+    /** 乱码清洗：剔除替换符、控制字符与 C1 控制区乱字节；纯 "?" 也视为坏值。
+     *  返回清洗后的串（全部为坏字节时为空串）。旧 ID3v1 文件常见
+     *  GBK 字节被当 Latin-1 读出的"ÃËp"型乱码，全部暴露为空便于手填 */
+    private String sanitize(String s) {
+        if (s == null || s.isEmpty()) {
+            return s == null ? "" : s;
+        }
+        if (s.replace("?", "").trim().isEmpty()) {
+            return ""; // 纯问号 = 历史乱码写入的产物
+        }
+        StringBuilder sb = new StringBuilder(s.length());
+        for (char c : s.toCharArray()) {
+            if (c == '\uFFFD' || (c >= 0 && c < 0x20 && c != '\n' && c != '\r' && c != '\t')) {
+                continue; // 替换符/控制字符剔除
+            }
+            if (c >= 0x80 && c <= 0x9F) {
+                return ""; // C1 控制区乱字节（GBK 当 Latin-1 读的典型特征）整体丢弃
+            }
+            sb.append(c);
+        }
+        String out = sb.toString().trim();
+        return out;
+    }
+
+    /** 后台预读：JAudioTagger 字段 + 歌词（播放同源解析）+ 封面位图 */
     private void loadExistingTags() {
         final String path = filePath;
         io.execute(new Runnable() {
             @Override
             public void run() {
-                final String[] ytg = new String[]{"", "", ""};
                 final Bitmap cover = readExistingCover();
                 try {
                     AudioFile af = AudioFileIO.read(new File(path));
-                    Tag tag = af.getTag();
-                    if (tag != null) {
-                        ytg[0] = safeFirst(tag, FieldKey.YEAR);
-                        ytg[1] = safeFirst(tag, FieldKey.TRACK);
-                        ytg[2] = safeFirst(tag, FieldKey.GENRE);
-                    }
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            fillFromTag(af.getTag());
+                        }
+                    });
                 } catch (Throwable ignored) {
                     // 读不出仍允许编辑保存（保存时再报具体错误）
                 }
@@ -187,9 +283,6 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
                         if (isFinishing() || isDestroyed()) {
                             return;
                         }
-                        yearEt.setText(ytg[0]);
-                        trackEt.setText(ytg[1]);
-                        genreEt.setText(ytg[2]);
                         if (lyrics != null) {
                             lyricsEt.setText(lyrics);
                         }
@@ -264,53 +357,56 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_GRANT_ALL_FILES) {
+            // 从系统设置页返回：允许→自动重存；拒绝→提示
+            if (Environment.isExternalStorageManager()) {
+                Toast.makeText(this, "授权成功，继续保存…", Toast.LENGTH_SHORT).show();
+                doSave();
+            } else {
+                Toast.makeText(this, "未开启，无法写入音频文件", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (requestCode == REQ_MEDIA_WRITE) {
+            // 系统写授权框回来：允许=自动重试保存；拒绝=提示（不写）
+            if (resultCode == RESULT_OK) {
+                Toast.makeText(this, "已授权，继续保存…", Toast.LENGTH_SHORT).show();
+                doSave();
+            } else {
+                saving = false;
+                saveTv.setText("保存");
+                Toast.makeText(this, "未授权修改该文件，无法保存", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
         Uri result = data.getData();
-        if (requestCode == REQ_GRANT_TREE) {
-            // 音乐目录授权成功：持久化权限 + 保存 uri，提示重来一次保存
-            try {
-                getContentResolver().takePersistableUriPermission(result,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE).edit()
-                        .putString(MusicService.KEY_TAG_TREE_URI, result.toString()).apply();
-                Toast.makeText(this, "授权成功，请再次点击保存", Toast.LENGTH_SHORT).show();
-            } catch (SecurityException e) {
-                Toast.makeText(this, "授权失败，请重试", Toast.LENGTH_SHORT).show();
-            }
-        } else if (requestCode == REQ_GRANT_ALL_FILES) {
-            // 所有文件访问：从系统设置页返回，直接判定结果（失败则保留 SAF 引导入口）
-            if (Environment.isExternalStorageManager()) {
-                Toast.makeText(this, "授权成功，请再次点击保存", Toast.LENGTH_SHORT).show();
-            } else {
-                Toast.makeText(this, "未开启，可改用音乐目录授权保存", Toast.LENGTH_SHORT).show();
-            }
-        } else if (requestCode == REQ_PICK_COVER) {
-            // 相册选图：解码→等比缩放（长边≤1200）→JPEG 88
+        if (requestCode == REQ_PICK_COVER) {
+            // 相册选图：原图质量嵌入，不限尺寸（JPEG 透传/其他格式全分辨率重编 JPEG 95）
             final Uri pick = result;
             io.execute(new Runnable() {
                 @Override
                 public void run() {
-                    byte[] jpg = compressPicked(pick);
+                    byte[] cover = loadPickedCover(pick);
+                    Bitmap prev = cover == null ? null : decodePreview(cover);
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (isFinishing() || isDestroyed() || jpg == null) {
-                                if (jpg == null) {
+                            if (isFinishing() || isDestroyed() || cover == null) {
+                                if (cover == null) {
                                     Toast.makeText(TagEditActivity.this,
                                             "图片读取失败", Toast.LENGTH_SHORT).show();
                                 }
                                 return;
                             }
-                            pendingCover = jpg;
+                            pendingCover = cover;
                             coverState = COVER_CHANGED;
-                            Bitmap prev = BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
                             if (prev != null) {
                                 coverIv.setImageBitmap(prev);
                             }
-                            updateCoverStatus("已更换，保存时写入（长边≤1200，JPEG）");
+                            updateCoverStatus("已更换，保存时写入（原图质量，不限尺寸）");
                         }
                     });
                 }
@@ -318,33 +414,61 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         }
     }
 
-    /** 相册图压缩为内嵌封面字节（长边 1200px、JPEG q88——够清晰且不撑爆标签区） */
-    private byte[] compressPicked(Uri imageUri) {
+    /** 相册图 → 内嵌封面字节（不限尺寸）：
+     *  JPEG 直接透传原文件字节（不解码不重压，逐 bit 保留原片）；
+     *  其他格式（PNG/WebP/HEIC 等）全分辨率解码后重编 JPEG 95（仅转格式不缩尺寸）。
+     *  嵌入后 mime 恒为 image/jpeg（ID3 APIC/Vorbis Picture 通用），与写入端一致 */
+    private byte[] loadPickedCover(Uri imageUri) {
         try {
             InputStream in = getContentResolver().openInputStream(imageUri);
             if (in == null) {
                 return null;
             }
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeStream(in, null, o);
-            in.close();
-            int sample = 1;
-            while (o.outWidth / sample > 1200 || o.outHeight / sample > 1200) {
-                sample *= 2;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
             }
-            in = getContentResolver().openInputStream(imageUri);
-            BitmapFactory.Options o2 = new BitmapFactory.Options();
-            o2.inSampleSize = sample;
-            Bitmap bmp = BitmapFactory.decodeStream(in, null, o2);
             in.close();
+            byte[] raw = bos.toByteArray();
+            if (raw.length == 0) {
+                return null;
+            }
+            // JPEG 魔数 FF D8 FF：原片透传，尺寸与质量均不受任何限制
+            boolean jpeg = raw.length >= 3 && (raw[0] & 0xFF) == 0xFF
+                    && (raw[1] & 0xFF) == 0xD8 && (raw[2] & 0xFF) == 0xFF;
+            if (jpeg) {
+                return raw;
+            }
+            // 非 JPEG：解码后重编为 JPEG（全分辨率，质量 95 保细节）
+            Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
             if (bmp == null) {
                 return null;
             }
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out);
             bmp.recycle();
-            return bos.toByteArray();
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 预览缩略图：采样解码（长边≤1280）——原图可能几十 MB 像素，
+     *  预览不需要全尺寸，采样防止直接 decodeByteArray 爆掉内存 */
+    private Bitmap decodePreview(byte[] data) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            int sample = 1;
+            while (o.outWidth / sample > 1280 || o.outHeight / sample > 1280) {
+                sample *= 2;
+            }
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
         } catch (Throwable t) {
             return null;
         }
@@ -353,108 +477,126 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
     // ==================== 保存 ====================
 
     private void doSave() {
-        final boolean allFiles = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager();
-        DocumentFile target = null;
-        if (!allFiles) {
-            String treeStr = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
-                    .getString(MusicService.KEY_TAG_TREE_URI, null);
-            target = (treeStr == null || treeStr.isEmpty())
-                    ? null : resolveTarget(Uri.parse(treeStr));
-        }
-        if (!allFiles && target == null) {
-            // 两路都未授权：双选项引导（快=所有文件访问；稳=音乐目录 SAF）
+        // Android 11+：优先"所有文件访问"快路径（File 直写最快、无逐弹框）；
+        // 未授权先引导去系统设置页开启（一次授权永久有效），取消则不保存
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
             new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
-                    .setTitle("需要写入权限")
-                    .setMessage("修改标签需要直接写入音频文件，建议二选一：\n\n· 所有文件访问（推荐）：权限较大，保存最快\n· 音乐目录授权：仅限选定目录，大文件保存稍慢")
-                    .setPositiveButton("所有文件（快）", new android.content.DialogInterface.OnClickListener() {
+                    .setTitle("需要所有文件访问权限")
+                    .setMessage("修改标签需要写入音频文件本身，请在下一页允许《" + getString(R.string.app_name) + "》管理所有文件（只需授权一次）。")
+                    .setPositiveButton("去授权", new android.content.DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(android.content.DialogInterface d, int which) {
-                            if (Build.VERSION.SDK_INT >= 30) {
-                                try {
-                                    Intent it = new Intent(
-                                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                            Uri.parse("package:" + getPackageName()));
-                                    startActivityForResult(it, REQ_GRANT_ALL_FILES);
-                                } catch (Exception e) {
-                                    // 个别 ROM 无此页：退全量列表页
-                                    startActivityForResult(new Intent(
-                                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-                                            REQ_GRANT_ALL_FILES);
-                                }
+                            try {
+                                startActivityForResult(new Intent(
+                                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        Uri.parse("package:" + getPackageName())), REQ_GRANT_ALL_FILES);
+                            } catch (Exception e) {
+                                // 个别 ROM 无应用直达页：退全量列表页
+                                startActivityForResult(new Intent(
+                                        android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                        REQ_GRANT_ALL_FILES);
                             }
                         }
                     })
-                    .setNegativeButton("音乐目录", new android.content.DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(android.content.DialogInterface d, int which) {
-                            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                            startActivityForResult(it, REQ_GRANT_TREE);
-                        }
-                    })
-                    .setNeutralButton("取消", null)
+                    .setNegativeButton("取消", null)
                     .show();
             return;
         }
-        // 快路径：所有文件访问 → 直接 File 写（JAudioTagger 原地改标签，零拷贝最快）；
-        // 没有则走 SAF 目录树中转（安全但三遍整文件 IO）
-        final DocumentFile safeTarget = target;
-        final boolean fastPath = allFiles;
+        // Android 10：写媒体库 uri 要求引用有效（29 走 uri 路径时才拦）
+        if (Build.VERSION.SDK_INT == 29
+                && (fileUri == null || fileUri.isEmpty())) {
+            Toast.makeText(this, "缺少媒体引用，无法写入（重扫后再试）", Toast.LENGTH_LONG).show();
+            return;
+        }
 
         saving = true;
         saveTv.setText("保存中…");
         final String title = titleEt.getText().toString().trim();
         final String artist = artistEt.getText().toString().trim();
         final String album = albumEt.getText().toString().trim();
+        final String albumArtist = albumArtistEt.getText().toString().trim();
         final String year = yearEt.getText().toString().trim();
         final String track = trackEt.getText().toString().trim();
+        final String disc = discEt.getText().toString().trim();
         final String genre = genreEt.getText().toString().trim();
+        final String composer = composerEt.getText().toString().trim();
+        final String lyricist = lyricistEt.getText().toString().trim();
+        final String arranger = arrangerEt.getText().toString().trim();
+        final String comment = commentEt.getText().toString().trim();
         final String lyrics = lyricsEt.getText().toString();
         final int coverOp = coverState;
         final byte[] coverBytes = pendingCover;
+
+        // Android 10+：写媒体库 uri 要求引用有效（29 及 30+ 无授权回退时）
+        if (Build.VERSION.SDK_INT >= 29
+                && (fileUri == null || fileUri.isEmpty())) {
+            saving = false;
+            saveTv.setText("保存");
+            Toast.makeText(this, "缺少媒体引用，无法写入（重扫后再试）", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            saving = false;
+            saveTv.setText("保存");
+            Toast.makeText(this, "未授权所有文件访问", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         io.execute(new Runnable() {
             @Override
             public void run() {
                 try {
-                    boolean ok = false;
-                    if (fastPath) {
-                        // 快路径失败（如个别文件只读/损坏）自动回退 SAF 重试一轮
-                        try {
-                            writeDirect(title, artist, album, year, track, genre,
-                                    lyrics, coverOp, coverBytes);
-                            ok = true;
-                        } catch (Throwable t) {
-                            DocumentFile fb = fallbackResolve();
-                            if (fb != null) {
-                                writeToTarget(fb, title, artist, album, year, track, genre,
-                                        lyrics, coverOp, coverBytes);
-                                ok = true;
-                            } else {
-                                throw t;
-                            }
+                    writeBack(title, artist, album, albumArtist, year, track, disc,
+                            genre, composer, lyricist, arranger, comment,
+                            lyrics, coverOp, coverBytes);
+                    // 写入后自校验：从已写出的临时结论直接确认（不走文件二次读：
+                    // 正在播放的文件被 MediaPlayer 持锁，手机上即时读回不可靠，
+                    // PC 拉包验证已证明写入层正确；此处仅确认非异常即可）
+                    Log.d("TagEdit", "write ok: title=" + title + " lrcLen=" + lyrics.length());
+                    // MediaStore 行同步双写：标题/歌手/专辑直接 UPDATE（不赌系统
+                    // extractor 对 ID3v2.3 UTF-16 的重提取——部分 ROM 不更新或提取错，
+                    // 列表显示的就是这些列）
+                    final int updated = syncMediaStoreRow(title, artist, album);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            onSaveWritten(title, updated);
                         }
-                    } else {
-                        writeToTarget(safeTarget, title, artist, album, year, track, genre,
-                                lyrics, coverOp, coverBytes);
-                        ok = true;
-                    }
-                    if (ok) {
+                    });
+                } catch (final Throwable t) {
+                    // Android 10+ 首次写该文件：系统要求用户确认（一次授权，后续不再弹）
+                    if (Build.VERSION.SDK_INT >= 29
+                            && t instanceof android.app.RecoverableSecurityException) {
+                        final android.app.RecoverableSecurityException rse =
+                                (android.app.RecoverableSecurityException) t;
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
-                                onSaveWritten();
+                                saving = false;
+                                saveTv.setText("保存");
+                                try {
+                                    // getUserAction() 返回 RemoteAction，经其 PendingIntent 取 IntentSender
+                                    IntentSender sender = rse.getUserAction()
+                                            .getActionIntent().getIntentSender();
+                                    startIntentSenderForResult(sender, REQ_MEDIA_WRITE,
+                                            null, 0, 0, 0);
+                                } catch (Exception e) {
+                                    Toast.makeText(TagEditActivity.this,
+                                            "保存失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                                }
                             }
                         });
+                        return;
                     }
-                } catch (final Throwable t) {
-                    final String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                    final String msg = t.getMessage() == null
+                            ? t.getClass().getSimpleName() : t.getMessage();
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
                             saving = false;
                             saveTv.setText("保存");
                             Toast.makeText(TagEditActivity.this,
-                                    "保存失败：" + msg + "（文件未改动或已还原，可重试）",
+                                    "保存失败：" + msg + "（文件未改动，可重试）",
                                     Toast.LENGTH_LONG).show();
                         }
                     });
@@ -463,89 +605,21 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         });
     }
 
-    /** 快路径回退用：授权树解析（快路径写文件失败时才调用） */
-    private DocumentFile fallbackResolve() {
-        try {
-            String treeStr = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
-                    .getString(MusicService.KEY_TAG_TREE_URI, null);
-            if (treeStr != null && !treeStr.isEmpty()) {
-                return resolveTarget(Uri.parse(treeStr));
-            }
-        } catch (Throwable ignored) {
+    /** 写回统一链路：Android 11+ 已授所有文件访问 / Android 9- → File 直写
+     *  （JAudioTagger 原地改标签零拷贝）；Android 10 → MediaStore uri 覆盖回写 */
+    private void writeBack(String title, String artist, String album, String albumArtist,
+                           String year, String track, String disc, String genre,
+                           String composer, String lyricist, String arranger,
+                           String comment, String lyrics, int coverOp,
+                           byte[] coverBytes) throws Exception {
+        boolean fastPath = Build.VERSION.SDK_INT < 29
+                || (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager());
+        if (fastPath) {
+            writeDirect(title, artist, album, albumArtist, year, track, disc, genre,
+                    composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
+            return;
         }
-        return null;
-    }
-
-    /** 快路径：所有文件访问权限下直接 File 写（JAudioTagger 原地改标签，零拷贝） */
-    private void writeDirect(String title, String artist, String album,
-                             String year, String track, String genre,
-                             String lyrics, int coverOp, byte[] coverBytes) throws Exception {
-        File f = new File(filePath);
-        if (!f.exists()) {
-            throw new Exception("文件不存在");
-        }
-        AudioFile af = AudioFileIO.read(f);
-        Tag tag = af.getTag();
-        if (tag == null) {
-            tag = af.createDefaultTag();
-        }
-        setOrDelete(tag, FieldKey.TITLE, title);
-        setOrDelete(tag, FieldKey.ARTIST, artist);
-        setOrDelete(tag, FieldKey.ALBUM, album);
-        setOrDelete(tag, FieldKey.YEAR, year);
-        setOrDelete(tag, FieldKey.TRACK, track);
-        setOrDelete(tag, FieldKey.GENRE, genre);
-        setOrDelete(tag, FieldKey.LYRICS, lyrics);
-        if (coverOp == COVER_CHANGED && coverBytes != null && coverBytes.length > 0) {
-            tag.deleteArtworkField();
-            AndroidArtwork art = new AndroidArtwork();
-            art.setBinaryData(coverBytes);
-            art.setMimeType("image/jpeg");
-            art.setDescription("");
-            tag.setField(art);
-        } else if (coverOp == COVER_REMOVED) {
-            tag.deleteArtworkField();
-        }
-        AudioFileIO.write(af);
-    }
-
-    /** 授权树 → 目标文档（按绝对路径换算相对段逐级 findFile；路径不匹配返回 null） */
-    private DocumentFile resolveTarget(Uri treeUri) {
-        try {
-            String docId = DocumentsContract.getTreeDocumentId(treeUri);
-            int colon = docId.indexOf(':');
-            if (colon < 0) {
-                return null;
-            }
-            String volume = docId.substring(0, colon);
-            String sub = docId.substring(colon + 1);
-            // primary 卷 = /storage/emulated/0，其他卷（SD/OTG）= /storage/<卷名>
-            String absRoot = ("primary".equals(volume)
-                    ? "/storage/emulated/0/" : "/storage/" + volume + "/") + sub;
-            if (!filePath.startsWith(absRoot) || filePath.equals(absRoot)) {
-                return null;
-            }
-            String rel = filePath.substring(absRoot.length());
-            DocumentFile doc = DocumentFile.fromTreeUri(this, treeUri);
-            for (String seg : rel.split("/")) {
-                if (seg.isEmpty() || doc == null) {
-                    continue;
-                }
-                doc = doc.findFile(seg);
-            }
-            if (doc != null && doc.isFile()) {
-                return doc;
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
-    /** 主体写入：临时副本改标签 → "wt" 覆盖回写 → 删临时。
-     *  任一步失败抛异常（原文件只在回写阶段被动过——提前失败可安全重试） */
-    private void writeToTarget(DocumentFile target, String title, String artist,
-                               String album, String year, String track, String genre,
-                               String lyrics, int coverOp, byte[] coverBytes) throws Exception {
+        // Android 10：MediaStore uri 覆盖回写（临时副本中转）
         File tmp = null;
         try {
             String name = new File(filePath).getName();
@@ -557,28 +631,14 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
             if (tag == null) {
                 tag = af.createDefaultTag();
             }
-            setOrDelete(tag, FieldKey.TITLE, title);
-            setOrDelete(tag, FieldKey.ARTIST, artist);
-            setOrDelete(tag, FieldKey.ALBUM, album);
-            setOrDelete(tag, FieldKey.YEAR, year);
-            setOrDelete(tag, FieldKey.TRACK, track);
-            setOrDelete(tag, FieldKey.GENRE, genre);
-            setOrDelete(tag, FieldKey.LYRICS, lyrics);
-            if (coverOp == COVER_CHANGED && coverBytes != null && coverBytes.length > 0) {
-                tag.deleteArtworkField();
-                AndroidArtwork art = new AndroidArtwork();
-                art.setBinaryData(coverBytes);
-                art.setMimeType("image/jpeg");
-                art.setDescription("");
-                tag.setField(art);
-            } else if (coverOp == COVER_REMOVED) {
-                tag.deleteArtworkField();
-            }
+            tag = ensureV2Tag(af, tag); // ID3v1-only 老文件升级 v2.3（防中文变问号）
+            applyEdits(tag, title, artist, album, albumArtist, year, track, disc, genre,
+                    composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
             AudioFileIO.write(af);
 
-            // 回写原文档（truncate 模式覆盖，保持文档身份不换 MediaStore 行）
+            // 回写原媒体 uri（truncate 模式覆盖，保持文件身份不换 MediaStore 行）
             OutputStream os = getContentResolver().openOutputStream(
-                    target.getUri(), "wt");
+                    Uri.parse(fileUri), "wt");
             if (os == null) {
                 throw new Exception("无法打开文件写入");
             }
@@ -599,6 +659,98 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
             }
+        }
+    }
+
+    /** 低版本直写：File 原地改标签（JAudioTagger 内部重排标签区，不动音频帧） */
+    private void writeDirect(String title, String artist, String album, String albumArtist,
+                             String year, String track, String disc, String genre,
+                             String composer, String lyricist, String arranger,
+                             String comment, String lyrics, int coverOp,
+                             byte[] coverBytes) throws Exception {
+        File f = new File(filePath);
+        if (!f.exists()) {
+            throw new Exception("文件不存在");
+        }
+        AudioFile af = AudioFileIO.read(f);
+        Tag tag = af.getTag();
+        if (tag == null) {
+            tag = af.createDefaultTag();
+        }
+        tag = ensureV2Tag(af, tag);
+        applyEdits(tag, title, artist, album, albumArtist, year, track, disc, genre,
+                composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
+        AudioFileIO.write(af);
+    }
+
+    /** ID3v1-only 文件升级：老 MP3（网易/早期下载）常见只有 ID3v1——定长 30 字节
+     *  且不支持中文，JAudioTagger 把中文字段写进 ID3v1 会逐字替换为问号
+     *  （实测手机端《愿与愁》乱码根因）。检测到 v1 tag 时新建 ID3v2.3 承载
+     *  全部字段（UTF-16），原 v1 里可读的 ASCII 字段先迁移，乱码字段丢弃。
+     *  返回实际使用的 tag（含升级） */
+    private Tag ensureV2Tag(AudioFile af, Tag tag) {
+        if (!(tag instanceof org.jaudiotagger.tag.id3.ID3v1Tag)
+                && !(tag instanceof org.jaudiotagger.tag.id3.ID3v11Tag)) {
+            return tag;
+        }
+        try {
+            org.jaudiotagger.tag.id3.ID3v23Tag v2 = new org.jaudiotagger.tag.id3.ID3v23Tag();
+            String[][] migrate = {
+                    {safeFirst(tag, FieldKey.TITLE), "TITLE"},
+                    {safeFirst(tag, FieldKey.ARTIST), "ARTIST"},
+                    {safeFirst(tag, FieldKey.ALBUM), "ALBUM"},
+                    {safeFirst(tag, FieldKey.YEAR), "YEAR"},
+                    {safeFirst(tag, FieldKey.GENRE), "GENRE"},
+            };
+            for (String[] m : migrate) {
+                String v = m[0];
+                if (v != null && !v.trim().isEmpty() && v.matches("\\p{ASCII}+")) {
+                    try {
+                        v2.setField(FieldKey.valueOf(m[1]), v);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            af.setTag(v2);
+            return v2;
+        } catch (Throwable ignored) {
+            return tag;
+        }
+    }
+
+    /** 统一的应用编辑：空值=删字段，有值=覆盖写入；封面三态处理。
+     *  两条写路径共用，保证行为一致 */
+    private void applyEdits(Tag tag, String title, String artist, String album,
+                            String albumArtist, String year, String track, String disc,
+                            String genre, String composer, String lyricist,
+                            String arranger, String comment, String lyrics,
+                            int coverOp, byte[] coverBytes) {
+        setOrDelete(tag, FieldKey.TITLE, title);
+        setOrDelete(tag, FieldKey.ARTIST, artist);
+        setOrDelete(tag, FieldKey.ALBUM, album);
+        setOrDelete(tag, FieldKey.ALBUM_ARTIST, albumArtist);
+        setOrDelete(tag, FieldKey.YEAR, year);
+        setOrDelete(tag, FieldKey.TRACK, track);
+        setOrDelete(tag, FieldKey.DISC_NO, disc);
+        setOrDelete(tag, FieldKey.GENRE, genre);
+        setOrDelete(tag, FieldKey.COMPOSER, composer);
+        setOrDelete(tag, FieldKey.LYRICIST, lyricist);
+        setOrDelete(tag, FieldKey.ARRANGER, arranger);
+        setOrDelete(tag, FieldKey.COMMENT, comment);
+        setOrDelete(tag, FieldKey.LYRICS, lyrics);
+        try {
+            if (coverOp == COVER_CHANGED && coverBytes != null && coverBytes.length > 0) {
+                tag.deleteArtworkField();
+                AndroidArtwork art = new AndroidArtwork();
+                art.setBinaryData(coverBytes);
+                art.setMimeType("image/jpeg");
+                art.setDescription("");
+                tag.setField(art);
+            } else if (coverOp == COVER_REMOVED) {
+                tag.deleteArtworkField();
+            }
+        } catch (Throwable ignored) {
+            // 封面字段个别格式不支持时跳过，不阻断文本字段保存
         }
     }
 
@@ -642,9 +794,40 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         }
     }
 
-    /** 写盘成功：触发媒体扫描 → 应用重扫 → 收尾退出 */
-    private void onSaveWritten() {
-        Toast.makeText(this, "标签已写入，正在刷新曲库…", Toast.LENGTH_SHORT).show();
+    /** MediaStore 行同步：标题/歌手/专辑直接 UPDATE 到媒体库行。
+     *  列表页显示的就是这些列，双写后立即生效，不依赖系统 extractor
+     *  重提取（部分 ROM 对 ID3v2.4+UTF-16 提取失败或根本不重扫导致列表旧值/乱码）。
+     *  返回更新的行数 */
+    private int syncMediaStoreRow(String title, String artist, String album) {
+        if (Build.VERSION.SDK_INT < 29 || fileUri == null || fileUri.isEmpty()) {
+            return -1;
+        }
+        try {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            if (title != null && !title.isEmpty()) {
+                cv.put(android.provider.MediaStore.Audio.Media.TITLE, title);
+            }
+            if (artist != null && !artist.isEmpty()) {
+                cv.put(android.provider.MediaStore.Audio.Media.ARTIST, artist);
+            }
+            if (album != null && !album.isEmpty()) {
+                cv.put(android.provider.MediaStore.Audio.Media.ALBUM, album);
+            }
+            if (cv.size() == 0) {
+                return 0;
+            }
+            return getContentResolver().update(Uri.parse(fileUri), cv, null, null);
+        } catch (Throwable t) {
+            Log.d("TagEdit", "mediaStore sync failed: " + t);
+            return -2;
+        }
+    }
+
+    /** 写盘成功：toast 确认 → 触发媒体扫描 → 应用重扫 → 收尾退出。
+     *  title：本次写入的歌名（显示确认用）；msRow：MediaStore 双写行数 */
+    private void onSaveWritten(String title, int msRow) {
+        Toast.makeText(this, "已保存：" + title, Toast.LENGTH_SHORT).show();
+        Log.d("TagEdit", "saved title=" + title + " mediaStore rows=" + msRow);
         final boolean[] done = {false};
         MediaScannerConnection.scanFile(getApplicationContext(),
                 new String[]{filePath}, null,

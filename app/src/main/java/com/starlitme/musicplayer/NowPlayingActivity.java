@@ -12,8 +12,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.widget.AdapterView;
@@ -25,6 +25,7 @@ import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +56,12 @@ public class NowPlayingActivity extends AppCompatActivity
     private LrcView lrcView;
     private boolean lyricsMode = false;
     private ImageView modeIv;
+    /** 喜欢按钮（进度条上方操作行）：加入/移出「我喜欢的音乐」 */
+    private ImageView likeIv;
+    /** 操作行：收藏（加入歌单）/ 分享 / 声音 / 更多 */
+    private ImageView soundIv, moreIv;
+    /** 静音前的媒体音量（恢复用；0 时回退中值） */
+    private int lastVolume = 0;
     private PopupWindow playlistPopup;
 
     /** 唱片区基准尺寸（dp）：disc_area 为 276dp 方形（唱片+唱臂同层） */
@@ -63,6 +70,98 @@ public class NowPlayingActivity extends AppCompatActivity
     private static final float DISC_TOP_MARGIN_DP = 84f;
     /** 唱臂顶端出界量（dp）：armView marginTop=-63，唱臂顶比组顶高 63dp */
     private static final float ARM_OVERHANG_DP = 63f;
+
+    // ==================== 皮肤（播放页三皮肤循环） ====================
+
+    /** 皮肤模式：0=黑胶原版（默认），1=QA 方形封面（封面置顶+信息在下方），
+     *  2=沉浸式（上半部完整方形封面+底部渐隐融入纯色深底）；皮肤键循环切换、即切即见无提示 */
+    private static final String KEY_SKIN = "player_skin";
+    private static final int SKIN_DISC = 0;
+    private static final int SKIN_QA = 1;
+    private static final int SKIN_IMMERSIVE = 2;    private int skin = SKIN_DISC;
+    /** QA 皮肤封面 + QA/沉浸共用文字行（封面下方：歌名/歌手） */
+    private com.google.android.material.imageview.ShapeableImageView qaCoverIv;
+    private TextView qaSongTv, qaSingerTv;
+    /** QA 封面页容器 + 共用文字行容器 */
+    private View qaPage, qaTextRow;
+    /** 沉浸式皮肤：封面页 + 单向大渐变层（EdgeFadeView 自绘，Apple Music 风：
+     *  顶/左/右无渐变，仅从封面中下部向下线性加深、封面底全浓融入深底色） */
+    private View immPage;
+    private ImageView immCoverIv;
+    private EdgeFadeView immFadeView;
+    /** 最近封面与取色缓存：换肤时即时重算背景（沉浸式纯色/黑胶QA 取色渐变），
+     *  不必等新一次异步取色回调 */
+    private Bitmap lastCover;
+    private int paletteBase;
+    private boolean paletteReady;
+    /** 沉浸式模糊背景（AMLL 配方：多层封面叠放大模糊+调色），异步生成后缓存 */
+    private Bitmap immBgBitmap;
+    private int immBgGeneration = 0;
+    /** 异步任务专用单线程池（切歌废弃代际直接丢弃） */
+    private final java.util.concurrent.ExecutorService immBgExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** 应用皮肤：持久化并统一结算各页面层显隐与背景（切换即见，无提示） */
+    private void applySkin(int target) {
+        skin = target;
+        getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .edit().putInt(KEY_SKIN, target).apply();
+        updatePageVisibility();
+        // 背景随皮肤即时切换：沉浸式=取色纯色，黑胶/QA=取色渐变（无需等新一次取色回调）
+        applyBackgroundNow();
+    }
+
+    /** 皮肤循环切换（黑胶 → 方形 → 沉浸 → 黑胶） */
+    private void toggleSkin() {
+        applySkin((skin + 1) % (SKIN_IMMERSIVE + 1));
+    }
+
+    /**
+     * 页面层显隐统一结算（三皮肤封面页互斥，均随 switcher 随动）：
+     * - 歌词页优先且纯净（三皮肤歌词页均不带封面层）；
+     * - 封面层按皮肤互斥：黑胶=唱片组 / 方形=QA 组 / 沉浸=封面+双侧渐变层；
+     * - 歌名/歌手：QA 与沉浸两皮肤都用自己的文字行（封面下方，与 QA 同位），
+     *   共用顶栏行只在黑胶（及歌词页）显示。
+     */
+    private void updatePageVisibility() {
+        if (lyricsMode) {
+            discAreaView.setVisibility(View.GONE);
+            qaPage.setVisibility(View.GONE);
+            immPage.setVisibility(View.GONE);
+            lrcView.setVisibility(View.VISIBLE);
+        } else {
+            lrcView.setVisibility(View.GONE);
+            qaPage.setVisibility(skin == SKIN_QA ? View.VISIBLE : View.GONE);
+            discAreaView.setVisibility(skin == SKIN_DISC ? View.VISIBLE : View.GONE);
+            immPage.setVisibility(skin == SKIN_IMMERSIVE ? View.VISIBLE : View.GONE);
+        }
+        // QA 文字行：QA 与沉浸两皮肤显示；歌词页两皮肤信息都回顶栏（不叠歌词）
+        boolean qaText = !lyricsMode
+                && (skin == SKIN_QA || skin == SKIN_IMMERSIVE);
+        qaTextRow.setVisibility(qaText ? View.VISIBLE : View.GONE);
+        boolean topRow = skin == SKIN_DISC || lyricsMode;
+        songTv.setVisibility(topRow ? View.VISIBLE : View.GONE);
+        singerTv.setVisibility(topRow ? View.VISIBLE : View.GONE);
+        updateImmersiveWindow();
+    }
+
+    /** 沉浸式窗口：状态栏透明，根层纯色深底透过状态栏呈现同色，视觉连续；
+     *  非沉浸皮肤恢复固定深色状态栏（Android 15+ 边到边模式下两者等价、系统接管） */
+    private void updateImmersiveWindow() {
+        Window w = getWindow();
+        View d = w.getDecorView();
+        int vis = d.getSystemUiVisibility();
+        if (skin == SKIN_IMMERSIVE) {
+            w.setStatusBarColor(Color.TRANSPARENT);
+            // 内容铺到状态栏之下（LAYOUT_FULLSCREEN 系 View 常量；fitsSystemWindows
+            // 的主内容行自行避让，仅根层封面/黑罩画进状态栏区域）
+            vis |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        } else {
+            w.setStatusBarColor(0xFF2B2B2B);
+            vis &= ~(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+        d.setSystemUiVisibility(vis);
+    }
 
     /** 歌词读取线程（内嵌歌词/同名 .lrc 均需 IO，放后台） */
     private final ExecutorService lrcExecutor = Executors.newSingleThreadExecutor();
@@ -150,8 +249,43 @@ public class NowPlayingActivity extends AppCompatActivity
         findViewById(R.id.now_playing_back).setOnClickListener(this);
         modeIv = findViewById(R.id.now_playing_iv_mode);
         modeIv.setOnClickListener(this);
+        likeIv = findViewById(R.id.now_playing_iv_like);
+        likeIv.setOnClickListener(this);
+        // 播放页操作行五键恒次级灰（日间模式下 XML tint 对矢量偶发不生效，
+        // 程序化 setImageTintList 强制固定——皮肤/收藏/更多三个静态键统一处理；
+        // 喜欢的红/灰、声音图标由各自刷新逻辑管理；右上角分享保持白色跟返回键同款）
+        ImageView collectIv = findViewById(R.id.now_playing_iv_collect);
+        ImageView skinIv = findViewById(R.id.now_playing_iv_skin);
+        ImageView grayMoreIv = findViewById(R.id.now_playing_iv_more);
+        android.content.res.ColorStateList grayTint =
+                android.content.res.ColorStateList.valueOf(0xFFB4B4B4);
+        collectIv.setImageTintList(grayTint);
+        skinIv.setImageTintList(grayTint);
+        grayMoreIv.setImageTintList(grayTint);
+        collectIv.setOnClickListener(this);
+        skinIv.setOnClickListener(this);
+        findViewById(R.id.now_playing_iv_share).setOnClickListener(this);
+        soundIv = findViewById(R.id.now_playing_iv_sound);
+        soundIv.setOnClickListener(this);
+        moreIv = findViewById(R.id.now_playing_iv_more);
+        moreIv.setOnClickListener(this);
         findViewById(R.id.now_playing_iv_playlist).setOnClickListener(this);
         playIv.setOnClickListener(this);
+
+        // QA 方形封面皮肤 + 沉浸式皮肤：页面/控件绑定；进页读偏好应用
+        qaPage = findViewById(R.id.now_playing_qa_page);
+        qaCoverIv = findViewById(R.id.now_playing_qa_cover);
+        qaSongTv = findViewById(R.id.now_playing_qa_song);
+        qaSingerTv = findViewById(R.id.now_playing_qa_singer);
+        qaSongTv.setSelected(true); // 跑马灯常滚
+        qaSingerTv.setSelected(true);
+        immPage = findViewById(R.id.now_playing_imm_page);
+        immCoverIv = findViewById(R.id.now_playing_imm_cover);
+        immFadeView = findViewById(R.id.now_playing_imm_fade);
+        qaTextRow = findViewById(R.id.now_playing_qa_text);
+        skin = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_SKIN, SKIN_DISC);
+        applySkin(skin);
 
         // 黑胶匀速旋转动画（ObjectAnimator 支持 pause/resume，暂停时不丢角度）
         discSpin = ObjectAnimator.ofFloat(discView, View.ROTATION, 0f, 360f);
@@ -207,6 +341,7 @@ public class NowPlayingActivity extends AppCompatActivity
     @Override
     protected void onStart() {
         super.onStart();
+        updateSoundIcon();
         if (musicService != null) {
             musicService.addUiListener(this);
             // 后台期间监听器已移除、切歌/换封面回调没收到；回前台必须全量补刷。
@@ -229,7 +364,10 @@ public class NowPlayingActivity extends AppCompatActivity
         super.onStop();
     }
 
-    /** 返回键避让状态栏：marginTop = 状态栏高度 + 12dp（不写死：刘海屏/异形屏状态栏高度不一） */
+    /** 返回键/歌名行避让状态栏：返回键在根容器（无 inset），marginTop = 状态栏高度+12dp；
+     *  歌名行父容器已带 fitsSystemWindows 自动避让状态栏，只设基准 12dp——
+     *  两者屏幕绝对位置即对齐（返回键顶边与歌名行顶边同高，机型无关）
+     */
     private void applyBackButtonInset() {
         View back = findViewById(R.id.now_playing_back);
         int sbh = 0;
@@ -239,8 +377,22 @@ public class NowPlayingActivity extends AppCompatActivity
         }
         float density = getResources().getDisplayMetrics().density;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) back.getLayoutParams();
-        lp.topMargin = sbh + (int) (12 * density);
+        int backMargin = sbh + (int) (12 * density);
+        lp.topMargin = backMargin;
         back.setLayoutParams(lp);
+        // 分享按钮（右上角）与返回键同基准避让状态栏
+        ImageView share = findViewById(R.id.now_playing_iv_share);
+        FrameLayout.LayoutParams shareLp = (FrameLayout.LayoutParams) share.getLayoutParams();
+        shareLp.topMargin = backMargin;
+        share.setLayoutParams(shareLp);
+        // 歌名行同基准：父容器已 inset，只需 12dp（勿加状态栏高度，会双重计入）
+        int songMargin = (int) (12 * density);
+        LinearLayout.LayoutParams songLp =
+                (LinearLayout.LayoutParams) songTv.getLayoutParams();
+        if (songLp.topMargin != songMargin) {
+            songLp.topMargin = songMargin;
+            songTv.setLayoutParams(songLp);
+        }
     }
 
     /**
@@ -260,45 +412,126 @@ public class NowPlayingActivity extends AppCompatActivity
         final float topMarginPx = DISC_TOP_MARGIN_DP * density;   // 84dp 唱片顶正常位置
         final float padPx = 7f * density;                         // 缩放态安全垫
         final float minScale = 0.2f;                              // 极端窗口保底
+        final float qaTopPx = 56f * density;                      // QA 组顶部留白（XML marginTop）
+        final float textReservePx = 72f * density;                // 文字行预算（歌名+歌手+间距），缩放预留
         final View switcherView = findViewById(R.id.now_playing_switcher);
         switcherView.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
             public void onGlobalLayout() {
                 int availW = switcherView.getWidth();
                 int availH = switcherView.getHeight();
-                if (availW <= 0 || availH <= 0 || discView.getWidth() <= 0) {
+                if (availW <= 0 || availH <= 0) {
                     return;
                 }
-                // 缩放比：高度按扣除顶距与底垫后的剩余空间容纳唱片盒，
-                // 宽度按扣除左右垫后的可用宽；正常窗口两者 ≥1 取 1（零改动）
-                float byHeight = (availH - topMarginPx - padPx) / boxPx;
-                float byWidth = (availW - 2 * padPx) / boxPx;
-                float scale = Math.min(1f, Math.min(byHeight, byWidth));
-                if (scale < minScale) {
-                    scale = minScale;
+
+                // ---- 黑胶组（仅可见时结算；切皮肤/进歌词页后不可见不折腾） ----
+                if (discAreaView.getVisibility() == View.VISIBLE && discView.getWidth() > 0) {
+                    // 缩放比：高度按扣除顶距与底垫后的剩余空间容纳唱片盒，
+                    // 宽度按扣除左右垫后的可用宽；正常窗口两者 ≥1 取 1（零改动）
+                    float byHeight = (availH - topMarginPx - padPx) / boxPx;
+                    float byWidth = (availW - 2 * padPx) / boxPx;
+                    float scale = Math.min(1f, Math.min(byHeight, byWidth));
+                    if (scale < minScale) {
+                        scale = minScale;
+                    }
+                    // pivot 用内层唱片帧（固定 276dp、不受父容器 AT_MOST 裁剪）的实测中心
+                    float pivotPy = discView.getTop() + discView.getHeight() / 2f;
+                    float pivotPx = discView.getLeft() + discView.getWidth() / 2f;
+                    // 候选一：唱片顶按等比钉在 84×scale（上边距随组一起收缩）
+                    float tyTopPin = topMarginPx * scale - (topMarginPx + pivotPy - pivotPy * scale);
+                    // 候选二：唱片底钉在 availH-7dp（极端矮窗防溢出），取更小值
+                    float tyBottomPin = (availH - padPx)
+                            - (topMarginPx + pivotPy + (boxPx - pivotPy) * scale);
+                    float ty = Math.min(tyTopPin, tyBottomPin);
+                    if (Math.abs(scale - discAreaView.getScaleX()) >= 0.001f
+                            || Math.abs(ty - discAreaView.getTranslationY()) >= 1f) {
+                        discAreaView.setPivotX(pivotPx);
+                        discAreaView.setPivotY(pivotPy);
+                        discAreaView.setScaleX(scale);
+                        discAreaView.setScaleY(scale);
+                        discAreaView.setTranslationY(ty);
+                    }
                 }
-                // pivot 用内层唱片帧（固定 276dp、不受父容器 AT_MOST 裁剪）的
-                // 实测中心，不用 discAreaView 外壳getHeight/2——wrap 外壳在压缩
-                // 窗口会被裁小，其半高≠唱片真实中心，上版 ty 错位的根源
-                float pivotPy = discView.getTop() + discView.getHeight() / 2f;
-                float pivotPx = discView.getLeft() + discView.getWidth() / 2f;
-                // 平移量候选一：唱片顶（唱片帧局部 y=0）按等比钉在 84×scale——
-                // 上边距随组一起缩小，小窗下组顶贴住歌手行；正常窗口 scale=1 即 84dp 不变
-                float tyTopPin = topMarginPx * scale - (topMarginPx + pivotPy - pivotPy * scale);
-                // 平移量候选二：唱片底（=盒底）钉在 availH-7dp（极端矮窗防溢出）
-                float tyBottomPin = (availH - padPx)
-                        - (topMarginPx + pivotPy + (boxPx - pivotPy) * scale);
-                // 取更小值：常规取顶钉；唱片底超出可用区时退让为贴底
-                float ty = Math.min(tyTopPin, tyBottomPin);
-                if (Math.abs(scale - discAreaView.getScaleX()) < 0.001f
-                        && Math.abs(ty - discAreaView.getTranslationY()) < 1f) {
-                    return; // 尺寸没变就不重复设置，避免无谓重绘
+
+                // ---- QA 页（回退版=276dp 固定封面，用户觉得满宽版不如原来好看）：
+                //      只缩封面（文字不缩，字号观感恒定）。分母=封面盒 276dp
+                //      固定基准（EXACTLY 不被窗口钳制）；缩后底边下接文字行
+                //      topMargin 动态调位，保持“封面下方 20dp 文字”节奏 ----
+                if (qaPage.getVisibility() == View.VISIBLE && qaCoverIv.getHeight() > 0) {
+                    float byHeight = (availH - qaTopPx - padPx - textReservePx) / boxPx;
+                    float byWidth = (availW - 2 * padPx) / boxPx;
+                    float s = Math.min(1f, Math.min(byHeight, byWidth));
+                    if (s < minScale) {
+                        s = minScale;
+                    }
+                    if (Math.abs(s - qaCoverIv.getScaleX()) >= 0.001f) {
+                        // pivot 封面盒顶中（缩后顶边不动，向下收），文字行随缩后底边重摆
+                        qaCoverIv.setPivotX(qaCoverIv.getWidth() / 2f);
+                        qaCoverIv.setPivotY(0f);
+                        qaCoverIv.setScaleX(s);
+                        qaCoverIv.setScaleY(s);
+                    }
+                    // 文字行定位：缩后封面底 = 56 + 276*s；文字行 topMargin = 底 + 20dp；
+                    // QA 态文字行水平居中对齐封面（沉浸态贴屏幕左缘，互不干扰）
+                    FrameLayout.LayoutParams tlp =
+                            (FrameLayout.LayoutParams) qaTextRow.getLayoutParams();
+                    int wantTm = (int) ((56f + 276f * s + 20f) * density);
+                    boolean qaDirty = tlp.topMargin != wantTm
+                            || tlp.leftMargin != 0
+                            || tlp.gravity != (Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                    if (qaDirty) {
+                        tlp.topMargin = wantTm;
+                        tlp.leftMargin = 0;
+                        tlp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                        qaTextRow.setLayoutParams(tlp);
+                    }
                 }
-                discAreaView.setPivotX(pivotPx);
-                discAreaView.setPivotY(pivotPy);
-                discAreaView.setScaleX(scale);
-                discAreaView.setScaleY(scale);
-                discAreaView.setTranslationY(ty);
+
+                // ---- 沉浸式（截图形态）：屏顶完整方形封面（WidthFitSquare，
+                //      铺满屏宽不裁切，顶贴屏幕物理顶含状态栏区）+
+                //      EdgeFadeView 交叉淡化层：band 内画雾化封面 alpha
+                //      渐强。渐变带铆定封面几何：起=封面高 65%、全浓=封面底边
+                //      ——全浓点必须不晚于封面底（否则封面底边处雾化不满，
+                //      清晰封面残像形成硬边界）；封面底之下由 root 层同图
+                //      雾化背景接管，同图无缝；文字行贴屏幕左缘、位于封面下方
+                //      20dp（同 QA 节奏）。封面不缩放（用户指定）：小窗矮窗
+                //      封面保持满宽（可溢出被裁），仅文字行钳进窗口可视区 ----
+                if (immPage.getVisibility() == View.VISIBLE && immCoverIv.getHeight() > 0) {
+                    int coverH = immCoverIv.getHeight(); // 方形封面盒高=窗口宽（满宽基准）
+                    int rootH = rootLayout.getHeight();
+                    if (rootH > 0) {
+                        // 渐变带铆定封面几何（immPage=窗口物理坐标）
+                        immFadeView.setBand(
+                                (int) (coverH * 0.65f), coverH);
+                        FrameLayout.LayoutParams tlp =
+                                (FrameLayout.LayoutParams) qaTextRow.getLayoutParams();
+                        // 封面底+20dp（同 QA 公式节奏）。坐标系换算：
+                        // 封面在 root 层（窗口物理顶 0 起），文字行在 switcher 内
+                        // （其顶=主容器顶，随 fitsSystemWindows 让位状态栏/小窗
+                        // 无 inset）——实测父链偏移换算；窗口放不下时文字行
+                        // 钳进底部可视区（不再被顶出窗外）
+                        int swTop = switcherView.getTop();
+                        android.view.ViewParent sp = switcherView.getParent();
+                        if (sp instanceof View) {
+                            swTop += ((View) sp).getTop();
+                        }
+                        int wantTm = coverH + (int) (20f * density) - swTop;
+                        int maxTm = availH - (int) textReservePx;
+                        if (wantTm > maxTm) {
+                            wantTm = maxTm;
+                        }
+                        if (wantTm < 0) {
+                            wantTm = 0;
+                        }
+                        int wantLm = (int) (20f * density);
+                        if (tlp.topMargin != wantTm || tlp.leftMargin != wantLm) {
+                            tlp.topMargin = wantTm;
+                            tlp.leftMargin = wantLm;
+                            tlp.gravity = Gravity.TOP | Gravity.START;
+                            qaTextRow.setLayoutParams(tlp);
+                        }
+                    }
+                }
             }
         });
     }
@@ -315,6 +548,7 @@ public class NowPlayingActivity extends AppCompatActivity
         discSpin.cancel();
         progressHandler.removeCallbacks(progressRunnable);
         lrcExecutor.shutdown();
+        immBgExecutor.shutdown();
         super.onDestroy();
     }
 
@@ -341,6 +575,24 @@ public class NowPlayingActivity extends AppCompatActivity
                 break;
             case R.id.now_playing_iv_playlist:
                 showPlaylistPopup();
+                break;
+            case R.id.now_playing_iv_like:
+                toggleLike();
+                break;
+            case R.id.now_playing_iv_collect:
+                collectCurrent();
+                break;
+            case R.id.now_playing_iv_share:
+                shareCurrent();
+                break;
+            case R.id.now_playing_iv_sound:
+                toggleMute();
+                break;
+            case R.id.now_playing_iv_skin:
+                toggleSkin();
+                break;
+            case R.id.now_playing_iv_more:
+                showFileDetails();
                 break;
             default:
                 break;
@@ -408,6 +660,7 @@ public class NowPlayingActivity extends AppCompatActivity
 
     @Override
     public void onCoverLoaded(Bitmap cover) {
+        // 三皮肤封面同步统一在 applyCover 内结算（QA 大图/沉浸式全屏背景）
         applyCover(cover);
     }
 
@@ -415,6 +668,7 @@ public class NowPlayingActivity extends AppCompatActivity
 
     private void refreshAll() {
         updateTrackInfo();
+        // applyCover 内统一同步三皮肤封面（黑胶/方形/沉浸式背景）
         applyCover(musicService.getCurrentCover());
         applyPlaybackState(musicService.isPlaying());
         applyModeIcon(musicService.getPlayMode());
@@ -429,40 +683,198 @@ public class NowPlayingActivity extends AppCompatActivity
         if (bean != null) {
             songTv.setText(bean.getSong());
             singerTv.setText(bean.getSinger());
+            // QA 皮肤信息在封面下方（独立控件），同步刷新
+            qaSongTv.setText(bean.getSong());
+            qaSingerTv.setText(bean.getSinger());
         }
         int duration = musicService.getSongDuration();
         seekBar.setMax(duration);
         totalTv.setText(formatTime(duration));
+        updateLikeIcon(bean);
         loadLyrics(bean);
+    }
+
+    // ==================== 喜欢（加入/移出「我喜欢的音乐」） ====================
+
+    /** 切换当前曲的喜欢态：已在歌单则移出，不在则加入（stableKey 凭据） */
+    private void toggleLike() {
+        if (musicService == null) {
+            return;
+        }
+        LocalMusicBean bean = musicService.getCurrentTrack();
+        if (bean == null || bean.getStableKey() == null) {
+            return;
+        }
+        if (PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey())) {
+            PlaylistStore.removeEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey());
+            Toast.makeText(this, "已从「我喜欢的音乐」移出", Toast.LENGTH_SHORT).show();
+        } else {
+            PlaylistStore.Entry e = new PlaylistStore.Entry(
+                    bean.getSong(), bean.getSinger(), bean.getAlbum(),
+                    bean.getDuration(), bean.getStableKey());
+            PlaylistStore.addEntry(this, PlaylistStore.FAVORITE_ID, e);
+            Toast.makeText(this, "已加入「我喜欢的音乐」", Toast.LENGTH_SHORT).show();
+        }
+        updateLikeIcon(bean);
+    }
+
+    /** 按当前曲刷新红心状态（切歌/进页/点完立即刷）；
+     *  淡红 #EC4141 与歌单头像红心同款；未喜欢描边心灰 #FFB4B4B4 与操作行统一 */
+    private void updateLikeIcon(LocalMusicBean bean) {
+        boolean liked = bean != null && bean.getStableKey() != null
+                && PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID,
+                        bean.getStableKey());
+        likeIv.setImageResource(liked ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like);
+        likeIv.setColorFilter(liked ? 0xFFEC4141 : 0xFFB4B4B4,
+                android.graphics.PorterDuff.Mode.SRC_IN);
+    }
+
+    // ==================== 收藏 / 分享 / 声音 / 更多 ====================
+
+    /** 收藏：弹加入歌单选择框（深色弹窗：与播放页氛围/播放列表面板一致） */
+    private void collectCurrent() {
+        if (musicService == null) {
+            return;
+        }
+        LocalMusicBean bean = musicService.getCurrentTrack();
+        if (bean != null && bean.getStableKey() != null) {
+            AddToPlaylistDialog.show(this, bean, true);
+        }
+    }
+
+    /** 分享当前歌曲文件：优先 FileProvider（path 场景），SAF uri 直接透传授权 */
+    private void shareCurrent() {
+        if (musicService == null) {
+            return;
+        }
+        LocalMusicBean bean = musicService.getCurrentTrack();
+        if (bean == null) {
+            return;
+        }
+        android.net.Uri uri = null;
+        java.io.File f = bean.getPath() != null ? new java.io.File(bean.getPath()) : null;
+        if (f != null && f.exists()) {
+            try {
+                uri = androidx.core.content.FileProvider.getUriForFile(this,
+                        "com.starlitme.musicplayer.fileprovider", f);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (uri == null && bean.getUri() != null) {
+            uri = android.net.Uri.parse(bean.getUri());
+        }
+        if (uri == null) {
+            Toast.makeText(this, "该歌曲暂不支持分享", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("audio/*");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_TEXT,
+                bean.getSong() + " - " + bean.getSinger());
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(send, "分享歌曲"));
+    }
+
+    /** 声音/静音切换：记录静音前音量，恢复时回设 */
+    private void toggleMute() {
+        android.media.AudioManager am =
+                (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) {
+            return;
+        }
+        int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        if (cur == 0) {
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int restore = lastVolume > 0 ? lastVolume : max / 2;
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, restore, 0);
+        } else {
+            lastVolume = cur;
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0);
+        }
+        updateSoundIcon();
+    }
+
+    /** 按当前媒体音量刷声音图标（进页/切后台回来/点击后）。
+     *  音量/静音两图标的喇叭段坐标同源（x 均从 2.34 起），视口内左对齐不动；
+     *  切换时右侧部件（波浪/斜叉）变化——喇叭固定左侧、右侧变化，无跳动。
+     *  translationX 两态统一为 0（体积图标 fitCenter 渲染整个 24dp 视口，
+     *  旧版按内容重心差校准 1.5dp 反而引入喇叭位移） */
+    private void updateSoundIcon() {
+        android.media.AudioManager am =
+                (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        int cur = am == null ? 0
+                : am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        boolean muted = cur == 0;
+        soundIv.setImageResource(muted ? R.drawable.ic_wyy_mute : R.drawable.ic_wyy_volume);
+        // 操作行五键统一次级灰 #FFB4B4B4（与布局静态 tint 一致）
+        soundIv.setColorFilter(0xFFB4B4B4, android.graphics.PorterDuff.Mode.SRC_IN);
+        // 喇叭左固定：两图标不应用平移校准（视口内同坐标）
+        soundIv.setTranslationX(0);
+        if (cur > 0 && lastVolume == 0) {
+            lastVolume = cur;
+        }
+    }
+
+    /** 更多：当前曲目的文件详情（路径/文件名/大小等；SAF 曲目显示 URI） */
+    private void showFileDetails() {
+        if (musicService == null) {
+            return;
+        }
+        LocalMusicBean bean = musicService.getCurrentTrack();
+        if (bean == null) {
+            Toast.makeText(this, "当前无播放曲目", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("歌名：").append(bean.getSong()).append('\n');
+        sb.append("歌手：").append(bean.getSinger()).append('\n');
+        if (bean.getAlbum() != null && !bean.getAlbum().isEmpty()) {
+            sb.append("专辑：").append(bean.getAlbum()).append('\n');
+        }
+        if (bean.getDuration() != null && !bean.getDuration().isEmpty()) {
+            sb.append("时长：").append(bean.getDuration()).append('\n');
+        }
+        if (bean.getPath() != null) {
+            java.io.File f = new java.io.File(bean.getPath());
+            sb.append("文件名：").append(f.getName()).append('\n');
+            sb.append("路径：").append(f.getPath()).append('\n');
+            if (f.exists()) {
+                long len = f.length();
+                String size;
+                if (len >= 1048576L) {
+                    size = String.format(java.util.Locale.CHINA, "%.1f MB", len / 1048576.0);
+                } else if (len >= 1024L) {
+                    size = String.format(java.util.Locale.CHINA, "%.1f KB", len / 1024.0);
+                } else {
+                    size = len + " B";
+                }
+                sb.append("大小：").append(size);
+            }
+        } else if (bean.getUri() != null) {
+            sb.append("URI：").append(bean.getUri());
+        } else {
+            sb.append("无文件信息");
+        }
+        // 播放页恒深色弹窗：日间模式也与暗色模式观感一致（深底+浅字），
+        // 文字色同歌词配色（主 #FFF2F2F2 / 次 #FFB4B4B4）
+        new androidx.appcompat.app.AlertDialog.Builder(
+                this, R.style.ThemeOverlay_MusicPlayer_AlertDialog_Dark)
+                .setTitle("文件详情")
+                .setMessage(sb)
+                .setPositiveButton("确定", null)
+                .show();
     }
 
     // ==================== 歌词 ====================
 
     /**
-     * 黑胶页 / 歌词页 切换。
-     * 唱片页瞬时切换（唱臂负 margin 伸出容器，做 alpha 会因单独光栅化闪烁半截）；
-     * 歌词页保持淡入淡出。
+     * 封面页 / 歌词页 切换（瞬时）：显隐统一交 updatePageVisibility 结算
+     * （不做 alpha 动画：唱臂负 margin 伸出容器做 alpha 会闪烁半截；用户否决淡入淡出观感）
      */
     private void toggleLyricsPage() {
         lyricsMode = !lyricsMode;
-        if (lyricsMode) {
-            discAreaView.setVisibility(View.GONE);
-            lrcView.setAlpha(0f);
-            lrcView.setVisibility(View.VISIBLE);
-            lrcView.animate().alpha(1f).setDuration(250).start();
-        } else {
-            lrcView.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
-                @Override
-                public void run() {
-                    // 快速连点保护：仅当仍处于唱片页时才收尾隐藏
-                    if (!lyricsMode) {
-                        lrcView.setVisibility(View.GONE);
-                        lrcView.setAlpha(1f);
-                    }
-                }
-            }).start();
-            discAreaView.setVisibility(View.VISIBLE);
-        }
+        updatePageVisibility();
     }
 
     /** 异步加载当前曲目歌词，完成后主线程更新（切歌竞态按路径丢弃过期结果） */
@@ -495,7 +907,8 @@ public class NowPlayingActivity extends AppCompatActivity
 
     /** 播放列表浮层：PlaylistPopup 共享组件（圆角卡片，队列序+× 移除），播放页与主页复用 */
     private void showPlaylistPopup() {
-        PlaylistPopup.show(this, musicService);
+        // 播放页固定深色面板：页面本身是封面取色暗背景沉浸风，亮色面板割裂
+        PlaylistPopup.show(this, musicService, PlaylistPopup.THEME_FORCE_DARK);
     }
 
 
@@ -528,8 +941,12 @@ public class NowPlayingActivity extends AppCompatActivity
     private void applyCover(Bitmap cover) {
         final int gen = ++bgGeneration;
         if (cover != null) {
+            lastCover = cover;
             coverIv.setImageBitmap(cover);
-            // 封面取色，生成暗色渐变背景（网易云播放页效果）
+            // 三皮肤封面同步：QA 大图 / 沉浸式头部方形封面
+            qaCoverIv.setImageBitmap(cover);
+            immCoverIv.setImageBitmap(cover);
+            // 封面取色（网易云播放页效果）；实际背景渲染按当前皮肤分流
             Palette.from(cover).generate(new Palette.PaletteAsyncListener() {
                 @Override
                 public void onGenerated(Palette palette) {
@@ -537,17 +954,73 @@ public class NowPlayingActivity extends AppCompatActivity
                         // 过期回调（期间已切到别的歌）：丢弃
                         return;
                     }
-                    int base = palette.getDarkVibrantColor(0xFF3E3E3E);
-                    base = palette.getDarkMutedColor(base);
-                    int darker = darken(base, 0.65f);
-                    GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                            new int[]{base, darker});
-                    rootLayout.setBackground(bg);
+                    paletteBase = palette.getDarkVibrantColor(0xFF3E3E3E);
+                    paletteBase = palette.getDarkMutedColor(paletteBase);
+                    paletteReady = true;
+                    applyBackgroundNow();
+                    // 沉浸式模糊背景异步生成（AMLL 配方：多层叠+大模糊+调色）
+                    generateImmersiveBg(cover);
                 }
             });
         } else {
+            lastCover = null;
+            paletteReady = false;
+            immBgBitmap = null;
             coverIv.setImageResource(R.drawable.wyy_cover_blank);
-            // 无封面：背景必须回默认色（否则一直停留在上一首的取色渐变，直到重进页面）
+            qaCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+            immCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+            // 无封面：背景必须回默认色（否则一直停留在上一首的取色，直到重进页面）
+            applyBackgroundNow();
+        }
+    }
+
+    /** 沉浸式模糊背景异步生成（不可在主线程做位图运算） */
+    private void generateImmersiveBg(final Bitmap cover) {
+        final int gen = ++immBgGeneration;
+        final int w = Math.max(1, rootLayout.getWidth());
+        final int h = Math.max(1, rootLayout.getHeight());
+        immBgExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bg = ImmersiveBg.create(NowPlayingActivity.this, cover, w, h);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen != immBgGeneration || isFinishing()) {
+                            return; // 过期（已切歌/退出）：丢弃
+                        }
+                        immBgBitmap = bg;
+                        applyBackgroundNow();
+                    }
+                });
+            }
+        });
+    }
+
+    /** 按当前皮肤渲染背景与渐变层（封面载入后/换肤后调用）：
+     *  沉浸式=root 层 AMLL 配方雾化封面背景 + 屏顶清晰方形封面
+     *  + EdgeFadeView 交叉淡化层（雾化位图 alpha 35%→50% 渐强，
+     *  同源淡化无硬边；雾化未生成时纯色兜底）；黑胶/QA=取色对角渐变 */
+    private void applyBackgroundNow() {
+        if (skin == SKIN_IMMERSIVE) {
+            if (immBgBitmap != null) {
+                rootLayout.setBackground(new android.graphics.drawable.BitmapDrawable(
+                        getResources(), immBgBitmap));
+                // 渐变层=雾化封面本身：封面清晰区交叉淡入雾化背景
+                // （全浓处与 root 背景同源无缝，不再纯黑盖底）
+                immFadeView.setFadeBitmap(immBgBitmap);
+            } else {
+                int solid = paletteReady ? darken(paletteBase, 0.55f) : 0xFF262626;
+                rootLayout.setBackgroundColor(solid);
+                // 雾化未生成/无封面：纯色兜底渐变（老行为）
+                immFadeView.setFadeBitmap(null);
+                immFadeView.setFadeColor(solid);
+            }
+        } else if (paletteReady && lastCover != null) {
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{paletteBase, darken(paletteBase, 0.65f)});
+            rootLayout.setBackground(bg);
+        } else {
             rootLayout.setBackgroundResource(R.color.player_bg);
         }
     }

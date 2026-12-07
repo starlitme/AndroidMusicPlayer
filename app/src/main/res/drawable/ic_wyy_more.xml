@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网易云 webplayer · 更多（三点横排，歌单页 sticky 操作栏第 3 个按钮）
+     选择器: #page_pc_songlist > div.StyledCommon_s1pv4hmr > div.StyledStickyOper_svzrh3b > div.btns > button:nth-child(3)
+     操作栏顺序: 播放 → 收藏 → 更多(cmd-icon-xpoint)
+     fill 原为 currentColor，默认给 #FFFFFFFF，跟主题用 tint -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3.5,12C3.5,11.171573,4.171573,10.5,5,10.5C5.82843,10.5,6.5,11.171573,6.5,12C6.5,12.82843,5.82843,13.5,5,13.5C4.171573,13.5,3.5,12.82843,3.5,12ZM10.5,12C10.5,11.171573,11.17157,10.5,12,10.5C12.82843,10.5,13.5,11.171573,13.5,12C13.5,12.82843,12.82843,13.5,12,13.5C11.17157,13.5,10.5,12.82843,10.5,12ZM17.5,12C17.5,11.171573,18.171599999999998,10.5,19,10.5C19.8284,10.5,20.5,11.171573,20.5,12C20.5,12.82843,19.8284,13.5,19,13.5C18.171599999999998,13.5,17.5,12.82843,17.5,12Z"/>
+</vector>

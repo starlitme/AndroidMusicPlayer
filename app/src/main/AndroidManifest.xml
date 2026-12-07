@@ -17,8 +17,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- 状态栏歌词悬浮窗（Android 6.0+ 运行时引导授权，未授权时开关无法打开） -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-    <!-- 标签编辑快路径：所有文件访问（Android 11+，可选授权：有则直接 File 写最快，
-         无则退 SAF 音乐目录方案；仅在 targetApi 30+ 生效，低版本仍走旧存储权限） -->
+    <!-- 标签编辑写入：所有文件访问（Android 11+，保存时引导用户在系统设置页开启
+         后 File 直写最快；按用户决策采用此方案，Android 10 退 MediaStore uri 写） -->
     <uses-permission
             android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
             tools:ignore="ScopedStorage"/>
@@ -67,6 +67,11 @@
                 android:exported="false"
                 android:windowSoftInputMode="adjustResize"/>
 
+        <!-- 歌单详情（曲目列表+迷你栏；歌单列表页已并入主页同页切换） -->
+        <activity
+                android:name=".PlaylistDetailActivity"
+                android:exported="false"/>
+
         <activity
                 android:name=".SettingsActivity"
                 android:exported="false"/>
@@ -80,6 +85,17 @@
         <service
                 android:name=".StatusBarLrcService"
                 android:exported="false"/>
+
+        <!-- 分享歌曲文件（播放页分享按钮）：path 转 content uri 授权给接收方 -->
+        <provider
+                android:name="androidx.core.content.FileProvider"
+                android:authorities="com.starlitme.musicplayer.fileprovider"
+                android:exported="false"
+                android:grantUriPermissions="true">
+            <meta-data
+                    android:name="android.support.FILE_PROVIDER_PATHS"
+                    android:resource="@xml/file_paths"/>
+        </provider>
     </application>
 
 </manifest>

@@ -26,7 +26,18 @@ import java.util.List;
  */
 public class PlaylistPopup {
 
+    /** 面板配色模式：跟随系统主题（主页/组内/歌单详情用） */
+    public static final int THEME_FOLLOW_SYSTEM = 0;
+    /** 面板配色模式：强制深色（播放页用——页面本身是封面取色暗背景沉浸风，
+     *  亮色面板浮在上面割裂；深色胶囊与页面视觉连续） */
+    public static final int THEME_FORCE_DARK = 1;
+
     public static void show(final AppCompatActivity host, final MusicService musicService) {
+        show(host, musicService, THEME_FOLLOW_SYSTEM);
+    }
+
+    public static void show(final AppCompatActivity host, final MusicService musicService,
+                            final int themeMode) {
         if (musicService == null) {
             return;
         }
@@ -35,17 +46,26 @@ public class PlaylistPopup {
             return;
         }
 
-        // 圆角卡片容器：16dp 圆角 + 浮起阴影，内含标题与列表
+        // 圆角卡片容器：全胶囊圆角（30dp，与悬浮迷你栏同风格）+ 浮起阴影。
+        // 配色：跟随系统（读主题资源，日白夜深）或强制深色（播放页）；
+        // 文字/当前曲色同步取对应色板
+        final boolean forceDark = themeMode == THEME_FORCE_DARK;
+        final int cardColor = forceDark ? 0xF2202020 : host.getColor(R.color.floating_bar_bg);
+        final int strokeColor = forceDark ? 0x33FFFFFF : host.getColor(R.color.floating_bar_stroke);
+        final int titleColor = forceDark ? 0xFFB4B4B4 : host.getColor(R.color.grey_light);
+        final int textColor = forceDark ? 0xFFF2F2F2 : host.getColor(R.color.white);
+        final int curColor = forceDark ? 0xFFEC4141 : host.getColor(R.color.neteas_red);
         final LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(0xFF33333A);
-        cardBg.setCornerRadius(dp(host, 16));
+        cardBg.setColor(cardColor);
+        cardBg.setCornerRadius(dp(host, 30));
+        cardBg.setStroke(Math.max(1, dp(host, 0.5f)), strokeColor);
         card.setBackground(cardBg);
         card.setElevation(dp(host, 8));
 
         final TextView title = new TextView(host);
-        title.setTextColor(0xFFB4B4B4);
+        title.setTextColor(titleColor);
         title.setTextSize(14);
         title.setPadding(dp(host, 20), dp(host, 14), dp(host, 20), dp(host, 10));
         card.addView(title);
@@ -114,7 +134,8 @@ public class PlaylistPopup {
                 final LocalMusicBean bean = data.get(position);
                 int cur = musicService.getQueueIndex();
                 tv.setText(bean.getSong() + " - " + bean.getSinger());
-                tv.setTextColor(position == cur ? 0xFFEC4141 : 0xFFF2F2F2);
+                tv.setTextColor(position == cur ? curColor : textColor);
+                close.setColorFilter(0xFF9B9B9B);
                 close.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -168,13 +189,16 @@ public class PlaylistPopup {
         };
         refresh[0].run();
 
-        // 全屏半透明遮罩 + 底部留边：点遮罩（卡片外任意处）关闭
+        // 遮罩按主题调深浅（日间浅/夜间深），强制深色时固定深遮罩
+        boolean night = forceDark || (host.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         final LinearLayout mask = new LinearLayout(host);
         mask.setOrientation(LinearLayout.VERTICAL);
         mask.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        mask.setBackgroundColor(0x66000000);
+        mask.setBackgroundColor(night ? 0x66000000 : 0x33000000);
         int pad = dp(host, 12);
-        mask.setPadding(pad, pad, pad, pad);
+        mask.setPadding(pad, pad, pad, dp(host, 16));
         mask.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // 遮罩点击关闭：setOutsideTouchable 在焦点弹窗+全屏内容下不生效，

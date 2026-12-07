@@ -21,4 +21,16 @@
     <color name="search_box_bg">#FF3B3B3B</color>
     <!-- 次级按钮背景（夜间深灰，与卡片背景同色，夜间外观不变） -->
     <color name="secondary_btn_bg">#FF2B2B2B</color>
+    <!-- 悬浮迷你栏胶囊背景（夜间 95% 深色半透明+细白边） -->
+    <color name="floating_bar_bg">#F2202020</color>
+    <color name="floating_bar_stroke">#33FFFFFF</color>
+    <!-- AlertDialog 模态弹窗背景（夜间接近实底深色） -->
+    <color name="dialog_bg">#F21E1E1E</color>
+    <color name="dialog_stroke">#33FFFFFF</color>
+    <!-- PopupMenu 菜单文字（夜间浅灰白，深底上读） -->
+    <color name="menu_text">#FFE3E3E3</color>
+    <!-- 组内页歌曲列表卡片底色（夜间比页面底 1E 亮一档，悬浮层次） -->
+    <color name="group_card_bg">#FF262626</color>
+    <!-- 卡片多选选中行底色（夜间暗红调） -->
+    <color name="group_card_bg_sel">#FF332626</color>
 </resources>

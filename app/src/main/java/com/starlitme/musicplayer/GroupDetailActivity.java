@@ -4,18 +4,25 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
-import android.view.MenuItem;
-import android.view.View;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.view.LayoutInflater;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.palette.graphics.Palette;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -44,6 +51,26 @@ public class GroupDetailActivity extends AppCompatActivity
     private TextView playAllText, sortBtn, titleTv, countTv;
     /** 组索引快照（进页时 musicList 真实索引集） */
     private List<Integer> groupIndexes;
+    /** 取色渐变背景根容器 + 标题栏渐显控件（歌单详情页同款）。
+     *  headerTintView=顶部 189dp 取色渐变覆盖层（标题栏+头部区），
+     *  root 本身是纯卡片色 */
+    private View rootLayout, titleBar, titleDivider, headerTintView;
+    /** 组头部 adapter（ConcatAdapter 首段：大封面+组名+计数） */
+    private GroupHeaderAdapter headerAdapter;
+    /** 播放全部行 adapter（ConcatAdapter 第二段：挪进歌曲列表卡片首行） */
+    private PlayAllAdapter playAllAdapter;
+    /** 组首曲封面缓存（加载后每次 bind 同步上屏，防重置闪烁） */
+    private Bitmap groupCover;
+    private boolean coverLoading;
+    /** 组类型：1歌手 2专辑 3文件夹（取色兑底色用） */
+    private int groupTab;
+    private String groupTitle;
+    /** 取色主题顶部色缓存（多选态标题栏无缝配色用） */
+    private int themeTopColor;
+    // ===== 吸顶播放全部行（滑上去钉在标题栏下） =====
+    private View stickyBar;
+    private TextView stickyPlayAllTv, stickySortTv;
+    private View stickyRow;
     // ===== 迷你播放栏 =====
     private View miniBar;
     private android.widget.ImageView playIv, qualityIv;
@@ -77,16 +104,25 @@ public class GroupDetailActivity extends AppCompatActivity
         final String title = getIntent().getStringExtra(EXTRA_TITLE);
         final int[] indexes = getIntent().getIntArrayExtra(EXTRA_INDEXES);
 
+        groupTab = tab;
+        groupTitle = title;
         titleTv = findViewById(R.id.group_detail_title);
         countTv = findViewById(R.id.group_detail_count);
-        playAllText = findViewById(R.id.group_detail_play_all_text);
-        sortBtn = findViewById(R.id.group_detail_sort);
         rv = findViewById(R.id.group_detail_rv);
+        rootLayout = findViewById(R.id.group_detail_root);
+        headerTintView = findViewById(R.id.group_header_tint);
+        titleBar = findViewById(R.id.group_title_bar);
+        titleDivider = findViewById(R.id.group_title_divider);
         findViewById(R.id.group_detail_back).setOnClickListener(this);
-        findViewById(R.id.group_detail_play_all).setOnClickListener(this);
-        sortBtn.setOnClickListener(this);
+        // 多选态工具条
+        findViewById(R.id.group_select_all).setOnClickListener(this);
+        findViewById(R.id.group_select_add).setOnClickListener(this);
+        findViewById(R.id.group_select_cancel).setOnClickListener(this);
 
         titleTv.setText(title);
+        // 沉浸头：初始列表在顶，标题栏与文字/计数透明（滚动后逐步现出）
+        titleTv.setAlpha(0f);
+        countTv.setAlpha(0f);
         // 标题行小字：N 首（tab 前缀）
         String tabName = tab == 2 ? "专辑" : tab == 3 ? "文件夹" : "歌手";
         countTv.setText(tabName + " · " + (indexes == null ? 0 : indexes.length) + " 首");
@@ -102,9 +138,31 @@ public class GroupDetailActivity extends AppCompatActivity
         adapter.setOnItemClickListener(new LocalMusicAdapter.OnItemClickListener() {
             @Override
             public void OnItemClick(View view, int position) {
-                if (musicService != null) {
-                    musicService.play(position);
+                if (adapter.isSelectMode()) {
+                    // 多选态：adapter 已切选中，同步计数（不播放）
+                    updateSelectCount();
+                    return;
                 }
+                if (musicService != null) {
+                    // 回调 position = musicList 全库索引（adapter 统一传 realPosition），
+                    // 直接按全库取 bean；队列为本组展示序（getVisibleList）。
+                    List<LocalMusicBean> visible = getVisibleList();
+                    if (position < 0 || position >= musicService.getMusicList().size()) {
+                        return;
+                    }
+                    LocalMusicBean bean = musicService.getMusicList().get(position);
+                    if (!visible.contains(bean)) {
+                        return; // 防御：过滤态下点击的曲目不在当前展示序中
+                    }
+                    musicService.playAtFromList(visible, bean);
+                }
+            }
+        });
+        // 长按进入多选（组内批量加入歌单）
+        adapter.setOnItemLongClickListener(new LocalMusicAdapter.OnItemLongClickListener() {
+            @Override
+            public void onItemLongClick(View view, int position) {
+                enterSelectMode(position);
             }
         });
         adapter.setOnItemMoreClickListener(new LocalMusicAdapter.OnItemMoreClickListener() {
@@ -113,11 +171,42 @@ public class GroupDetailActivity extends AppCompatActivity
                 showItemMoreMenu(anchor, position);
             }
         });
-        rv.setAdapter(adapter);
+        rv.setAdapter(new ConcatAdapter(headerAdapter = new GroupHeaderAdapter(),
+                playAllAdapter = new PlayAllAdapter(), adapter));
+        // 歌曲行卡片装饰（本页专用：拼圆角卡片+8dp 边距；主页曲库实例不受影响）
+        adapter.setCardDecor(true);
         rv.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false));
+        // 标题栏渐显：header 随列表上滚时标题栏逐步现出实底+组名（歌单详情页同款）
+        rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                updateTitleBarFade();
+                updateStickyBar();
+            }
+        });
+
+        // 吸顶播放全部行：覆盖层控件，点击行为与卡片内同款
+        stickyBar = findViewById(R.id.group_sticky_bar);
+        stickyPlayAllTv = findViewById(R.id.gsa_text);
+        stickySortTv = findViewById(R.id.gsa_sort);
+        stickyRow = findViewById(R.id.gsa_row);
+        stickyRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                playAllFromHeader();
+            }
+        });
+        stickySortTv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSortMenu(v);
+            }
+        });
 
         // 排序按钮文案与持久化偏好一致（组内排序可独立调整，退出不回写主页）
         applySortFromPref();
+        // 初始背景：无封面退组类型兑底色；bind 时取色渐变替换
+        applyCoverTheme(null);
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
         initMiniBar();
     }
@@ -126,6 +215,12 @@ public class GroupDetailActivity extends AppCompatActivity
     private void initMiniBar() {
         miniBar = findViewById(R.id.group_detail_mini_bar);
         View bar = miniBar != null ? miniBar : findViewById(R.id.mini_bar);
+        // 组内页无底部导航：悬浮胶囊贴底 16dp 即可（默认 72 是为避开底部导航设计）
+        if (miniBar != null && miniBar instanceof android.widget.FrameLayout) {
+            miniBar.setPaddingRelative(
+                    miniBar.getPaddingStart(), miniBar.getPaddingTop(),
+                    miniBar.getPaddingEnd(), (int) (16 * getResources().getDisplayMetrics().density));
+        }
         playIv = bar.findViewById(R.id.mini_bar_play);
         qualityIv = bar.findViewById(R.id.mini_bar_quality_icon);
         qualityTv = bar.findViewById(R.id.mini_bar_quality_text);
@@ -167,6 +262,22 @@ public class GroupDetailActivity extends AppCompatActivity
         }, getResources().getDisplayMetrics().density));
     }
 
+    /** 当前展示顺序的曲目列表（经排序/过滤后的组内序列），供整队重建用 */
+    private List<LocalMusicBean> getVisibleList() {
+        List<LocalMusicBean> out = new ArrayList<>();
+        if (adapter == null || musicService == null) {
+            return out;
+        }
+        List<LocalMusicBean> src = musicService.getMusicList();
+        for (int i = 0; i < adapter.getItemCount(); i++) {
+            int real = adapter.getRealPosition(i);
+            if (real >= 0 && real < src.size()) {
+                out.add(src.get(real));
+            }
+        }
+        return out;
+    }
+
     /** 回读全局排序偏好作为组内初始排序（与主页一致的体验） */
     private void applySortFromPref() {
         android.content.SharedPreferences sp =
@@ -201,6 +312,10 @@ public class GroupDetailActivity extends AppCompatActivity
             adapter.setPlaying(true);
         }
         updatePlayAllText();
+        // 头部同步（计数随排序过滤变化）
+        if (headerAdapter != null) {
+            headerAdapter.notifyDataSetChanged();
+        }
         // 迷你栏同步（进页时当前曲目/播放态/封面）
         updateMiniBarTrack();
         onPlaybackChanged(musicService.isPlaying());
@@ -219,23 +334,301 @@ public class GroupDetailActivity extends AppCompatActivity
     }
 
     private void updatePlayAllText() {
-        playAllText.setText("播放全部（" + adapter.getItemCount() + " 首）");
+        if (playAllAdapter != null) {
+            playAllAdapter.notifyDataSetChanged();
+        }
     }
 
-    /** 排序按钮文案（与主页同规则但独立实例） */
+    // ==================== 沉浸头部（歌单详情页同款） ====================
+
+    /** 播放全部行 ViewHolder（卡片首行：红渐变圆键+文案+排序，文字随日夜双态） */
+    private static class PlayAllVH extends RecyclerView.ViewHolder {
+        final TextView playAllTv, sortTv;
+        final View row;
+
+        PlayAllVH(View v) {
+            super(v);
+            playAllTv = v.findViewById(R.id.gpa_text);
+            sortTv = v.findViewById(R.id.gpa_sort);
+            row = v.findViewById(R.id.gpa_row);
+        }
+    }
+
+    /** 播放全部行 adapter（ConcatAdapter 第二段）：从 header 挪进歌曲列表卡片
+     *  首行——播放全部属于列表卡片而非标题区（网易云同款） */
+    private class PlayAllAdapter extends RecyclerView.Adapter<PlayAllVH> {
+
+        @Override
+        public PlayAllVH onCreateViewHolder(ViewGroup parent, int viewType) {
+            return new PlayAllVH(LayoutInflater.from(GroupDetailActivity.this)
+                    .inflate(R.layout.item_group_play_all, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(final PlayAllVH h, int position) {
+            // 播放全部/排序控件字段引用改指向本轮实例（滚回来复用同 VH，安全）；
+            // 吸顶行文案同步（吸顶时显示的就是这份计数/排序状态）
+            playAllText = h.playAllTv;
+            sortBtn = h.sortTv;
+            String paText = "播放全部（" + adapter.getItemCount() + " 首）";
+            h.playAllTv.setText(paText);
+            if (stickyPlayAllTv != null) {
+                stickyPlayAllTv.setText(paText);
+            }
+            h.row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    playAllFromHeader();
+                }
+            });
+            h.sortTv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showSortMenu(v);
+                }
+            });
+            updateSortLabel();
+        }
+
+        @Override
+        public int getItemCount() {
+            return 1;
+        }
+    }
+
+    /** 头部 ViewHolder：大封面 + 组名/计数（播放全部/排序已挪进卡片首行） */
+    private static class GroupHeaderVH extends RecyclerView.ViewHolder {
+        final ShapeableImageView coverIv;
+        final TextView avatarTv, nameTv, countTv;
+
+        GroupHeaderVH(View v) {
+            super(v);
+            coverIv = v.findViewById(R.id.gh_cover);
+            avatarTv = v.findViewById(R.id.gh_avatar);
+            nameTv = v.findViewById(R.id.gh_name);
+            countTv = v.findViewById(R.id.gh_count);
+        }
+    }
+
+    /** 头部 adapter（ConcatAdapter 首段；不动 LocalMusicAdapter 内部 position 语义） */
+    private class GroupHeaderAdapter extends RecyclerView.Adapter<GroupHeaderVH> {
+
+        @Override
+        public GroupHeaderVH onCreateViewHolder(ViewGroup parent, int viewType) {
+            return new GroupHeaderVH(LayoutInflater.from(GroupDetailActivity.this)
+                    .inflate(R.layout.item_group_header, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(final GroupHeaderVH h, int position) {
+            h.nameTv.setText(groupTitle);
+            String tabName = groupTab == 2 ? "专辑" : groupTab == 3 ? "文件夹" : "歌手";
+            int n = groupIndexes == null ? 0 : groupIndexes.size();
+            h.countTv.setText(tabName + " · " + n + " 首");
+
+            // 封面：组首曲（专辑组=专辑封面）；已缓存直接上屏，首次异步加载
+            GradientDrawable fall = new GradientDrawable();
+            fall.setShape(GradientDrawable.RECTANGLE);
+            fall.setCornerRadius(dp(8));
+            fall.setColor(fallbackColor());
+            h.avatarTv.setText(groupTitle == null || groupTitle.isEmpty()
+                    ? "♪" : groupTitle.substring(0, 1));
+            h.avatarTv.setBackground(fall);
+            h.avatarTv.setVisibility(View.VISIBLE);
+            h.coverIv.setImageResource(R.drawable.wyy_cover_blank);
+            if (groupCover != null) {
+                h.avatarTv.setVisibility(View.GONE);
+                h.coverIv.setImageBitmap(groupCover);
+                return;
+            }
+            if (!coverLoading && musicService != null) {
+                List<LocalMusicBean> vis = getVisibleList();
+                if (!vis.isEmpty()) {
+                    final LocalMusicBean bean = vis.get(0);
+                    if (bean.getPath() != null) {
+                        coverLoading = true;
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final Bitmap bm = CoverLoader.load(GroupDetailActivity.this, bean);
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        coverLoading = false;
+                                        if (bm != null) {
+                                            groupCover = bm;
+                                            applyCoverTheme(bm);
+                                            if (headerAdapter != null) {
+                                                headerAdapter.notifyItemChanged(0);
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                }
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return 1;
+        }
+    }
+
+    /** 组类型兑底色：无封面时背景取色的基准（歌手蓝 / 专辑绿 / 文件夹棕） */
+    private int fallbackColor() {
+        if (groupTab == 2) {
+            return 0xFF53B37D;
+        }
+        if (groupTab == 3) {
+            return 0xFFB8865C;
+        }
+        return 0xFF5C8AE6;
+    }
+
+    /** 取色渐变背景（歌单详情页同款）：组封面 Palette 主色 → 日间淡彩 / 夜间压暗 */
+    private void applyCoverTheme(Bitmap src) {
+        int base = fallbackColor();
+        if (src == null) {
+            src = groupCover;
+        }
+        if (src != null) {
+            try {
+                Palette p = Palette.from(src).generate();
+                if (p != null) {
+                    base = p.getVibrantColor(base);
+                    base = p.getMutedColor(base);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean night = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int top;
+        if (night) {
+            top = darken(base, 0.45f);
+        } else {
+            // 日间淡彩基调（与歌单详情页同口径）：12% 基色浓度，避免整页偏深
+            top = mixWhite(base, 0.12f);
+        }
+        // 背景双层：root=纯卡片色（列表再短/滚到底/底部 padding 区均与列表
+        // 同色，卡片圆角在同色下隐形浑然一体）；取色渐变只在顶部 189dp 覆盖层
+        // （=标题栏 57+头部 132，恰好在卡片顶边处渐变到位卡片色→无缝衔接）
+        int card = getColor(R.color.group_card_bg);
+        rootLayout.setBackgroundColor(card);
+        if (headerTintView != null) {
+            headerTintView.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, card}));
+        }
+        themeTopColor = top;
+    }
+
+    private static int mixWhite(int color, float keep) {
+        return Color.rgb((int) (Color.red(color) * keep + 255 * (1 - keep)),
+                (int) (Color.green(color) * keep + 255 * (1 - keep)),
+                (int) (Color.blue(color) * keep + 255 * (1 - keep)));
+    }
+
+    private static int darken(int color, float factor) {
+        return Color.rgb((int) (Color.red(color) * factor),
+                (int) (Color.green(color) * factor),
+                (int) (Color.blue(color) * factor));
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /** 吸顶播放全部行显隐：卡片内播放全部行（ConcatAdapter 全局 position 1）
+     *  滚出顶部时显示吸顶钉在标题栏下；回滚到顶部时隐藏恢复原行；
+     *  多选态隐藏（工具条顶替其位） */
+    private void updateStickyBar() {
+        if (stickyBar == null) {
+            return;
+        }
+        boolean show;
+        if (adapter != null && adapter.isSelectMode()) {
+            show = false;
+        } else {
+            RecyclerView.LayoutManager lm = rv.getLayoutManager();
+            if (lm instanceof LinearLayoutManager) {
+                LinearLayoutManager llm = (LinearLayoutManager) lm;
+                int first = llm.findFirstVisibleItemPosition();
+                if (first > 1) {
+                    show = true; // 播放全部行已在视口上方外
+                } else {
+                    View v = llm.findViewByPosition(1);
+                    show = v != null && v.getTop() < 0;
+                }
+            } else {
+                show = false;
+            }
+        }
+        if ((stickyBar.getVisibility() == View.VISIBLE) != show) {
+            stickyBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** 标题栏渐显：header 消失比例控制实底/文字透明度；多选态固定实底（歌单详情页同款） */
+    private void updateTitleBarFade() {
+        if (adapter != null && adapter.isSelectMode()) {
+            return; // 多选态实底由 enter/exit 控制
+        }
+        float t = 1f;
+        RecyclerView.LayoutManager lm = rv.getLayoutManager();
+        if (lm instanceof LinearLayoutManager
+                && ((LinearLayoutManager) lm).findFirstVisibleItemPosition() == 0) {
+            View v0 = ((LinearLayoutManager) lm).findViewByPosition(0);
+            if (v0 != null) {
+                t = -v0.getTop() / (float) dp(150);
+                t = Math.max(0f, Math.min(1f, t));
+            }
+        }
+        // 渐显实底=取色顶部色（与页面背景无缝；无取色时退主题色）
+        int base = themeTopColor != 0 ? themeTopColor : getColor(R.color.black);
+        titleBar.setBackgroundColor(((int) (255 * t)) << 24 | (base & 0x00FFFFFF));
+        titleTv.setAlpha(t);
+        countTv.setAlpha(t);
+        titleDivider.setAlpha(t);
+    }
+
+    /** 播放全部（原工具栏逻辑，头部行触发）：队列换成本组展示序整队重建 */
+    private void playAllFromHeader() {
+        if (adapter.getItemCount() > 0 && musicService != null) {
+            List<LocalMusicBean> visible = getVisibleList();
+            musicService.playAtFromList(visible, visible.get(0));
+        } else {
+            Toast.makeText(this, "列表为空", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 排序按钮文案（与主页同规则但独立实例）；卡片内与吸顶行两处同步 */
     private void updateSortLabel() {
         switch (adapter.getSortField()) {
             case LocalMusicAdapter.SORT_TITLE:
-                sortBtn.setText("排序：名称" + (adapter.isSortAsc() ? "↑" : "↓"));
+                setSortText("排序：名称" + (adapter.isSortAsc() ? "↑" : "↓"));
                 break;
             case LocalMusicAdapter.SORT_ARTIST:
-                sortBtn.setText("排序：歌手" + (adapter.isSortAsc() ? "↑" : "↓"));
+                setSortText("排序：歌手" + (adapter.isSortAsc() ? "↑" : "↓"));
                 break;
             case LocalMusicAdapter.SORT_DATE:
-                sortBtn.setText("排序：时间" + (adapter.isSortAsc() ? "↑" : "↓"));
+                setSortText("排序：时间" + (adapter.isSortAsc() ? "↑" : "↓"));
                 break;
             default:
-                sortBtn.setText("排序：默认");
+                setSortText("排序：默认");
+        }
+    }
+
+    /** 排序文案同时写入卡片内与吸顶行两处 */
+    private void setSortText(String text) {
+        if (sortBtn != null) {
+            sortBtn.setText(text);
+        }
+        if (stickySortTv != null) {
+            stickySortTv.setText(text);
         }
     }
 
@@ -301,11 +694,22 @@ public class GroupDetailActivity extends AppCompatActivity
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, 0, 0, "下一首播放");
         pm.getMenu().add(0, 1, 1, "添加至播放列表");
+        // 菜单顺序与主页一致：加入歌单第三位、音乐标签第四位（开关控制）；
+        // 图标与主页三点菜单同款：下一首/播放列表/收藏到歌单
+        pm.getMenu().add(0, 2, 2, "加入歌单");
         final boolean tagEditOn = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false);
         if (tagEditOn) {
-            pm.getMenu().add(0, 2, 2, "音乐标签");
+            pm.getMenu().add(0, 3, 3, "音乐标签");
         }
+        pm.getMenu().findItem(0).setIcon(R.drawable.ic_wyy_next);
+        pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_playlist);
+        pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_collect_playlist);
+        // 音乐标签（开关态才存在）：暂无官方图标，统一井号占位（与主页同款）
+        if (pm.getMenu().findItem(3) != null) {
+            pm.getMenu().findItem(3).setIcon(R.drawable.ic_hash);
+        }
+        MainActivity.applyMenuIcons(pm.getMenu(), this);
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -317,6 +721,9 @@ public class GroupDetailActivity extends AppCompatActivity
                             musicService.playNextAt(position) ? "下一首播放：" + song : "这首正在播放",
                             Toast.LENGTH_SHORT).show();
                 } else if (item.getItemId() == 2) {
+                    // 加入歌单（与主页三点菜单同款弹窗）
+                    AddToPlaylistDialog.show(GroupDetailActivity.this, list.get(position));
+                } else if (item.getItemId() == 3) {
                     // 标签编辑（与主页三点菜单同款）
                     LocalMusicBean tb = list.get(position);
                     Intent it = new Intent(GroupDetailActivity.this, TagEditActivity.class);
@@ -343,6 +750,22 @@ public class GroupDetailActivity extends AppCompatActivity
             case R.id.group_detail_back:
                 goBack();
                 break;
+            case R.id.group_select_all:
+                if (adapter != null && adapter.isSelectMode()) {
+                    if (adapter.isAllSelected()) {
+                        adapter.clearSelection();
+                    } else {
+                        adapter.selectAllVisible();
+                    }
+                    updateSelectCount();
+                }
+                break;
+            case R.id.group_select_add:
+                batchAddSelected();
+                break;
+            case R.id.group_select_cancel:
+                exitSelectMode();
+                break;
             case R.id.mini_bar_play:
                 if (musicService != null) {
                     musicService.playPause();
@@ -356,19 +779,84 @@ public class GroupDetailActivity extends AppCompatActivity
             case R.id.mini_bar_playlist:
                 PlaylistPopup.show(this, musicService);
                 break;
-            case R.id.group_detail_play_all:
-                if (adapter.getItemCount() > 0 && musicService != null) {
-                    musicService.play(adapter.getRealPosition(0));
-                } else {
-                    Toast.makeText(this, "列表为空", Toast.LENGTH_SHORT).show();
-                }
-                break;
-            case R.id.group_detail_sort:
-                showSortMenu(v);
-                break;
             default:
                 break;
         }
+    }
+
+    // ==================== 组内多选（长按进入，批量加入歌单） ====================
+
+    private View titleNormalV, titleSelectV;
+    private TextView selectCountTv;
+
+    private void enterSelectMode(int firstRealPos) {
+        if (adapter == null || adapter.isSelectMode()) {
+            return;
+        }
+        if (titleNormalV == null) {
+            titleNormalV = findViewById(R.id.group_title_normal);
+            titleSelectV = findViewById(R.id.group_title_select);
+            selectCountTv = findViewById(R.id.group_select_count);
+        }
+        titleNormalV.setVisibility(View.GONE);
+        titleSelectV.setVisibility(View.VISIBLE);
+        // 多选态标题栏固定取色实底（与页面顶部无缝；渐显逻辑由 exit 恢复）
+        if (titleBar != null) {
+            titleBar.setBackgroundColor(themeTopColor != 0
+                    ? themeTopColor : getColor(R.color.black));
+        }
+        adapter.enterSelectMode(firstRealPos);
+        updateSelectCount();
+        updateStickyBar();
+    }
+
+    private void exitSelectMode() {
+        if (adapter == null || !adapter.isSelectMode()) {
+            return;
+        }
+        adapter.exitSelectMode();
+        titleSelectV.setVisibility(View.GONE);
+        titleNormalV.setVisibility(View.VISIBLE);
+        // 回到滚动位置对应的渐显态
+        if (titleBar != null) {
+            updateTitleBarFade();
+        }
+        updateStickyBar();
+    }
+
+    private void updateSelectCount() {
+        if (selectCountTv != null && adapter != null) {
+            selectCountTv.setText("已选 " + adapter.getSelectedSet().size() + " 首");
+            TextView allBtn = findViewById(R.id.group_select_all);
+            allBtn.setText(adapter.isAllSelected() ? "全不选" : "全选");
+        }
+    }
+
+    /** 批量加入：选中曲目（全库索引→bean）走统一弹窗；完成回调退出多选 */
+    private void batchAddSelected() {
+        if (adapter == null || !adapter.isSelectMode() || musicService == null) {
+            return;
+        }
+        java.util.List<LocalMusicBean> beans = new ArrayList<>();
+        List<LocalMusicBean> lib = musicService.getMusicList();
+        for (Integer p : adapter.getSelectedSet()) {
+            if (p != null && p >= 0 && p < lib.size()) {
+                LocalMusicBean b = lib.get(p);
+                if (getVisibleList().contains(b)) {
+                    beans.add(b);
+                }
+            }
+        }
+        if (beans.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌曲", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AddToPlaylistDialog.showBatch(this, beans, new Runnable() {
+            @Override
+            public void run() {
+                exitSelectMode();
+            }
+        });
     }
 
     private void goBack() {
@@ -377,7 +865,11 @@ public class GroupDetailActivity extends AppCompatActivity
 
     @Override
     public void onBackPressed() {
-        goBack();
+        if (adapter != null && adapter.isSelectMode()) {
+            exitSelectMode();
+            return;
+        }
+        super.onBackPressed();
     }
 
     // ===== Service 回调（列表变动/播放状态同步） =====

@@ -27,6 +27,11 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
 
     OnItemClickListener onItemClickListener;
     OnItemMoreClickListener onItemMoreClickListener;
+    OnItemLongClickListener onItemLongClickListener;
+
+    /** 多选模式状态：选中集合存 musicList 真实索引（与 viewOrder 解耦） */
+    private boolean selectMode = false;
+    private final java.util.HashSet<Integer> selected = new java.util.HashSet<>();
 
     /** 当前正在播放的行（-1 表示未选中，musicList 真实索引），用于网易云式红色高亮 */
     private int currentPlayingIndex = -1;
@@ -38,11 +43,23 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
     /** 组内浏览态（歌手/专辑/文件夹点进去的列表）：musicList 真实索引集；
      *  其他态为 null。与搜索过滤、排序可叠加 */
     private List<Integer> groupIndexes = null;
+    /** 卡片装饰模式（组内页专用）：行背景拼成整张圆角卡片
+     *  （首行上圆/末行下圆/单行全圆，多选选中换选中底色），
+     *  左右 8dp 边距露取色背景；主页曲库实例不开（原透明行为） */
+    private boolean cardDecor = false;
     private String filterKeyword = "";
     private int sortField = SORT_NONE;
     private boolean sortAsc = true;
     /** 中文拼音排序器（中文歌名直觉序） */
     private static final java.text.Collator COLLATOR = java.text.Collator.getInstance(java.util.Locale.CHINA);
+
+    /** 开关卡片装饰（组内页进入时开；主页曲库不开）：背景/边距在 bind 时应用 */
+    public void setCardDecor(boolean cardDecor) {
+        if (this.cardDecor != cardDecor) {
+            this.cardDecor = cardDecor;
+            notifyDataSetChanged();
+        }
+    }
 
     /** 搜索过滤：关键字为空显示全部；否则按 歌名/歌手/专辑 包含匹配 */
     public void setFilter(String keyword) {
@@ -223,6 +240,78 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
         public void OnItemClick(View view,int position);
     }
 
+    /** 长按行回调（开启多选用；position=musicList 真实索引） */
+    public interface OnItemLongClickListener {
+        void onItemLongClick(View view, int position);
+    }
+
+    public void setOnItemLongClickListener(OnItemLongClickListener l) {
+        this.onItemLongClickListener = l;
+    }
+
+    /** 进入多选模式并选中首项（长按行） */
+    public void enterSelectMode(int firstRealPos) {
+        selectMode = true;
+        selected.clear();
+        if (firstRealPos >= 0) {
+            selected.add(firstRealPos);
+        }
+        notifyDataSetChanged();
+    }
+
+    /** 退出多选（清空选中） */
+    public void exitSelectMode() {
+        selectMode = false;
+        selected.clear();
+        notifyDataSetChanged();
+    }
+
+    public boolean isSelectMode() {
+        return selectMode;
+    }
+
+    /** 切换选中（多选态行点击） */
+    public void toggleSelected(int realPos) {
+        if (selected.contains(realPos)) {
+            selected.remove(realPos);
+        } else {
+            selected.add(realPos);
+        }
+        notifyDataSetChanged();
+    }
+
+    /** 全选当前展示序（不含已隐藏的过滤/组外项） */
+    public void selectAllVisible() {
+        selected.clear();
+        if (viewOrder != null) {
+            selected.addAll(viewOrder);
+        } else {
+            for (int i = 0; i < mDatas.size(); i++) {
+                selected.add(i);
+            }
+        }
+        notifyDataSetChanged();
+    }
+
+    /** 当前展示序是否已全部选中（用于全选→全不选切换判断） */
+    public boolean isAllSelected() {
+        if (viewOrder != null) {
+            return !viewOrder.isEmpty() && selected.containsAll(viewOrder);
+        }
+        return !mDatas.isEmpty() && selected.size() >= mDatas.size();
+    }
+
+    /** 清空选中（不退出多选模式） */
+    public void clearSelection() {
+        selected.clear();
+        notifyDataSetChanged();
+    }
+
+    /** 选中集合（musicList 真实索引） */
+    public java.util.Set<Integer> getSelectedSet() {
+        return selected;
+    }
+
     public LocalMusicAdapter(Context context, List<LocalMusicBean> mDatas) {
         this.context = context;
         this.mDatas = mDatas;
@@ -247,26 +336,67 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
         }
         LocalMusicBean musicBean = mDatas.get(realPosition);
         boolean playing = realPosition == currentPlayingIndex;
-        // 正在播放的行：序号换成跳动指示条，歌名变红（网易云风格）
-        holder.numTv.setVisibility(playing ? View.INVISIBLE : View.VISIBLE);
+        // 行底色/卡片装饰：卡片模式（组内页）拼整张圆角卡片——上圆角在播放
+        // 全部行（PlayAllAdapter），歌曲段只有 中段(矩形)/末行(下圆角) 两种，
+        // 多选选中换选中底色；卡片满宽贴屏幕边（无左右边距）；
+        // 普通模式（主页曲库）=原行为（多选选中浅红叠层/其余透明）
+        if (cardDecor) {
+            int count = getItemCount();
+            boolean last = position == count - 1;
+            int bg = last ? R.drawable.group_card_bottom : R.drawable.group_card_mid;
+            if (selectMode && selected.contains(realPosition)) {
+                bg = last ? R.drawable.group_card_bottom_sel
+                        : R.drawable.group_card_mid_sel;
+            }
+            holder.itemView.setBackgroundResource(bg);
+        } else {
+            holder.itemView.setBackgroundColor(selectMode && selected.contains(realPosition)
+                    ? 0x14C20C0C : 0x00000000);
+        }
+        // 多选态：序号区换复选图标（选中=红底圆+白勾 ic_check_white，
+        // 未选=灰色描边空心圆），行点击=切换选中（不播放）
+        if (selectMode) {
+            boolean sel = selected.contains(realPosition);
+            holder.numTv.setVisibility(View.GONE);
+            holder.indicatorIv.setVisibility(View.VISIBLE);
+            android.graphics.drawable.GradientDrawable cbBg =
+                    new android.graphics.drawable.GradientDrawable();
+            cbBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            if (sel) {
+                cbBg.setColor(ContextCompat.getColor(context, R.color.neteas_red));
+                holder.indicatorIv.setImageResource(R.drawable.ic_check_white);
+            } else {
+                cbBg.setColor(0x00000000);
+                cbBg.setStroke(Math.max(1, (int) (1.2f * context.getResources()
+                        .getDisplayMetrics().density)),
+                        ContextCompat.getColor(context, R.color.grey_light));
+                holder.indicatorIv.setImageResource(android.R.color.transparent);
+            }
+            holder.indicatorIv.setBackground(cbBg);
+            holder.songTv.setTextColor(ContextCompat.getColor(context, R.color.white));
+        } else {
+            holder.indicatorIv.setBackground(null);
+            // 正在播放的行：序号换成跳动指示条，歌名变红（网易云风格）
+            holder.numTv.setVisibility(playing ? View.INVISIBLE : View.VISIBLE);
+            if (playing) {
+                holder.indicatorIv.setVisibility(View.VISIBLE);
+                if (playingState) {
+                    // 帧动画跳动
+                    holder.indicatorIv.setImageResource(R.drawable.ic_playing_anim);
+                    AnimationDrawable anim = (AnimationDrawable) holder.indicatorIv.getDrawable();
+                    anim.start();
+                } else {
+                    // 暂停：停在首帧
+                    holder.indicatorIv.setImageResource(R.drawable.ic_playing_frame1);
+                }
+            } else {
+                holder.indicatorIv.setVisibility(View.GONE);
+            }
+        }
         // 序号 = 展示位置号（position+1，所见顺序的 1..N）：
         // 无过滤无排序时 viewOrder=null 且直通，与媒体库 getId() 序一致零回归；
         // 排序/过滤后与所见顺序对齐（网易云行为）
         holder.numTv.setText(String.valueOf(position + 1));
-        if (playing) {
-            holder.indicatorIv.setVisibility(View.VISIBLE);
-            if (playingState) {
-                // 帧动画跳动
-                holder.indicatorIv.setImageResource(R.drawable.ic_playing_anim);
-                AnimationDrawable anim = (AnimationDrawable) holder.indicatorIv.getDrawable();
-                anim.start();
-            } else {
-                // 暂停：停在首帧
-                holder.indicatorIv.setImageResource(R.drawable.ic_playing_frame1);
-            }
-        } else {
-            holder.indicatorIv.setVisibility(View.GONE);
-        }
         holder.songTv.setText(musicBean.getSong());
         holder.songTv.setTextColor(ContextCompat.getColor(context,
                 playing ? R.color.neteas_red : R.color.white));
@@ -299,7 +429,27 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
         holder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                onItemClickListener.OnItemClick(view, realPosition);
+                if (onItemClickListener == null) {
+                    return;
+                }
+                if (selectMode) {
+                    // 多选态：单击=切换选中（Activity 侧重进回调同步计数栏）
+                    toggleSelected(realPosition);
+                    onItemClickListener.OnItemClick(view, realPosition);
+                } else {
+                    onItemClickListener.OnItemClick(view, realPosition);
+                }
+            }
+        });
+        // 长按进多选（仅单曲页常态；多选态下长按无操作）
+        holder.itemView.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                if (selectMode || onItemLongClickListener == null) {
+                    return false;
+                }
+                onItemLongClickListener.onItemLongClick(v, realPosition);
+                return true;
             }
         });
         // 三点更多：独立点击不触发行的播放（ImageView 消费点击事件），过滤态传真实索引

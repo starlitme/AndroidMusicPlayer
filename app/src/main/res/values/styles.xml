@@ -5,4 +5,16 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
     </style>
+
+    <!-- 圆角方形（歌单封面用：48dp 图 8dp 圆角） -->
+    <style name="RoundedSquare16">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <!-- 大圆角方形（QA 方形封面皮肤用：276dp 大图 24dp 圆角，QQ 音乐风） -->
+    <style name="RoundedSquare24">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">24dp</item>
+    </style>
 </resources>
