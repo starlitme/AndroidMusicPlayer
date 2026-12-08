@@ -23,5 +23,3 @@ minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.0.5 (versio
 ## 依赖
 
 androidx（appcompat / material / recyclerview / media / palette）+ JAudioTagger（标签读写）
-
-> AI生成
