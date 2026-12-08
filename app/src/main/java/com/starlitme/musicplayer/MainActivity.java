@@ -87,6 +87,10 @@ public class MainActivity extends AppCompatActivity
     private RecyclerView playlistRv;
     private List<PlaylistStore.Playlist> playlists;
     private PlaylistListAdapter playlistAdapter;
+    /** 歌单首曲封面会话缓存（列表页）：key=歌单id:条目数 → 位图；
+     *  避免每次滚动重绑都重新提取内嵌封面（IO+解码，tag 变了自动失效） */
+    private final android.util.LruCache<String, Bitmap> plCoverCache =
+            new android.util.LruCache<>(24);
 
     private LocalMusicAdapter adapter;
     private MusicService musicService;
@@ -1448,14 +1452,37 @@ public class MainActivity extends AppCompatActivity
 
     private static final int REQ_IMPORT_PLAYLIST = 10;
     private static final int REQ_EXPORT_PLAYLIST = 11;
-    private String pendingExportJson;
+    private String pendingExportText;
 
-    /** 导入歌单（SAF 选 JSON 文件） */
+    /** 导入歌单（SAF 选文件：JSON/M3U/M3U8/TXT/CSV 自动识别）。
+     *  不限 MIME：EXTRA_MIME_TYPES 是严格过滤，csv 这类 MIME 登记纷杂的文件
+     *  （text/comma-separated-values / application/vnd.ms-excel /
+     *  application/octet-stream…）不在名单里会被置灰选不了；
+     *  内容格式由 importAny 嗅探，选错文件给明确提示 */
     private void importPlaylistFile() {
         Intent it = new Intent(Intent.ACTION_GET_CONTENT);
         it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType("application/json");
+        it.setType("*/*");
         startActivityForResult(Intent.createChooser(it, "选择歌单文件"), REQ_IMPORT_PLAYLIST);
+    }
+
+    /** 查 SAF 文件显示名（导入时 M3U/TXT/CSV 无名容器用它做歌单名） */
+    private String queryFileName(android.net.Uri uri) {
+        try {
+            android.database.Cursor cur = getContentResolver().query(uri, null, null, null, null);
+            if (cur != null) {
+                try {
+                    int idx = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0 && cur.moveToFirst()) {
+                        return cur.getString(idx);
+                    }
+                } finally {
+                    cur.close();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     @Override
@@ -1473,9 +1500,12 @@ public class MainActivity extends AppCompatActivity
                         sb.append(line).append('\n');
                     }
                     reader.close();
-                    PlaylistStore.Playlist p = PlaylistStore.importJson(this, sb.toString());
+                    String fileName = queryFileName(data.getData());
+                    PlaylistStore.Playlist p = PlaylistStore.importAny(
+                            this, sb.toString(), fileName);
                     if (p == null) {
-                        Toast.makeText(this, "导入失败：不是有效的歌单文件",
+                        Toast.makeText(this, "导入失败：不是有效的歌单文件"
+                                + "（支持 JSON / M3U / M3U8 / TXT / CSV）",
                                 Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, "已导入「" + p.name + "」，共 "
@@ -1491,18 +1521,18 @@ public class MainActivity extends AppCompatActivity
         }
         if (requestCode == REQ_EXPORT_PLAYLIST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null
-                    && pendingExportJson != null) {
+                    && pendingExportText != null) {
                 try {
                     java.io.OutputStream os = getContentResolver()
                             .openOutputStream(data.getData(), "wt");
-                    os.write(pendingExportJson.getBytes("UTF-8"));
+                    os.write(pendingExportText.getBytes("UTF-8"));
                     os.close();
                     Toast.makeText(this, "导出成功", Toast.LENGTH_SHORT).show();
                 } catch (Exception e) {
                     Toast.makeText(this, "写入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
-            pendingExportJson = null;
+            pendingExportText = null;
             return;
         }
     }
@@ -1570,30 +1600,52 @@ public class MainActivity extends AppCompatActivity
                 h.iconBadge.setVisibility(View.GONE);
             }
             // 首曲封面 = 默认封面（本地能匹配到的第一首；异步提取，tag 防重用错位）。
-            // 默认歌单不走首曲封面：头像固定粉白渐变+官方红心；自定义封面已设则跳过
+            // 默认歌单不走首曲封面：头像固定粉白渐变+官方红心；自定义封面已设则跳过。
+            // 匹配链路与详情页同口径：stableKey → 歌名+歌手 → 反向（导入歌单
+            // stableKey 为空/跨设备失效时也对得上；旧版只按 stableKey，导入的
+            // 歌单在列表页永远色块而详情页有封面，两页不一致的根源）；
+            // 会话缓存命中直接上屏，否者后台提取一次入缓存
             final String tag = p.id + ":" + p.entries.size();
             h.cover.setTag(tag);
             if (!isFav && p.cover == null && !p.entries.isEmpty() && musicService != null) {
-                for (final PlaylistStore.Entry e : p.entries) {
-                    final LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
-                    if (bean != null && bean.getPath() != null) {
-                        coverExecutor.execute(new Runnable() {
-                            @Override
-                            public void run() {
-                                final Bitmap result = CoverLoader.load(MainActivity.this, bean);
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        if (result != null && h.cover != null
-                                                && tag.equals(h.cover.getTag())) {
-                                            h.cover.setImageBitmap(result);
-                                            h.avatar.setVisibility(View.GONE);
-                                        }
-                                    }
-                                });
+                Bitmap cachedCover = plCoverCache.get(tag);
+                if (cachedCover != null) {
+                    h.cover.setImageBitmap(cachedCover);
+                    h.avatar.setVisibility(View.GONE);
+                } else {
+                    for (final PlaylistStore.Entry e : p.entries) {
+                        LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
+                        if (bean == null) {
+                            bean = musicService.findBeanByMeta(e.song, e.singer,
+                                    e.album, e.duration);
+                            if (bean == null && !e.singer.isEmpty()) {
+                                bean = musicService.findBeanByMeta(e.singer, e.song,
+                                        e.album, e.duration);
                             }
-                        });
-                        break; // 只取第一首匹配到的
+                        }
+                        if (bean != null && bean.getPath() != null) {
+                            final LocalMusicBean loadBean = bean;
+                            coverExecutor.execute(new Runnable() {
+                                @Override
+                                public void run() {
+                                    final Bitmap result = CoverLoader.load(MainActivity.this, loadBean);
+                                    runOnUiThread(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (result != null) {
+                                                plCoverCache.put(tag, result);
+                                            }
+                                            if (result != null && h.cover != null
+                                                    && tag.equals(h.cover.getTag())) {
+                                                h.cover.setImageBitmap(result);
+                                                h.avatar.setVisibility(View.GONE);
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                            break; // 只取第一首匹配到的
+                        }
                     }
                 }
             }
@@ -1721,19 +1773,43 @@ public class MainActivity extends AppCompatActivity
                 .show());
     }
 
-    private void exportPlaylist(PlaylistStore.Playlist p) {
-        String json = PlaylistStore.exportJson(this, p.id);
-        if (json == null) {
+    /** 导出：先选格式（JSON 全信息备份 / M3U8·M3U 播放器通用 / TXT 人读 / CSV 表格） */
+    private void exportPlaylist(final PlaylistStore.Playlist p) {
+        final String[] fmts = {PlaylistStore.FMT_JSON, PlaylistStore.FMT_M3U8,
+                PlaylistStore.FMT_M3U, PlaylistStore.FMT_TXT, PlaylistStore.FMT_CSV};
+        final String[] labels = {"JSON（备份，全信息）", "M3U8（通用播放器）",
+                "M3U（通用播放器）", "TXT（纯文本分享）", "CSV（表格）"};
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("导出「" + p.name + "」为")
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        exportAs(p, fmts[which]);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
+    /** 按选定格式走 SAF 另存（mime/扩展名随格式，文件名用歌单名规范化） */
+    private void exportAs(PlaylistStore.Playlist p, String fmt) {
+        String body = PlaylistStore.exportText(this, p.id, fmt);
+        if (body == null) {
             Toast.makeText(this, "导出失败", Toast.LENGTH_SHORT).show();
             return;
         }
+        String mime = PlaylistStore.FMT_JSON.equals(fmt) ? "application/json"
+                : PlaylistStore.FMT_CSV.equals(fmt) ? "text/csv"
+                : PlaylistStore.FMT_TXT.equals(fmt) ? "text/plain"
+                : "audio/x-mpegurl"; // m3u/m3u8
         Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType("application/json");
+        it.setType(mime);
         it.putExtra(Intent.EXTRA_TITLE,
                 (p.name == null || p.name.isEmpty() ? "playlist"
-                        : p.name.replaceAll("[\\\\/:*?\"<>|]", "_")) + ".json");
-        pendingExportJson = json;
+                        : p.name.replaceAll("[\\\\/:*?\"<>|]", "_")) + "." + fmt);
+        pendingExportText = body;
         startActivityForResult(it, REQ_EXPORT_PLAYLIST);
     }
 

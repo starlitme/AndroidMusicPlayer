@@ -288,10 +288,16 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             for (PlaylistStore.Entry e : playlist.entries) {
                 LocalMusicBean b = musicService.findBeanByStableKey(e.stableKey);
                 if (b == null) {
-                    // stableKey 对不上（跨设备导入 URI 变了/路径变了）：
-                    // 歌名+歌手兜底（多候选取专辑/时长一致者；不回写凭据）
+                    // stableKey 对不上（跨设备导入 URI/路径变了，或 M3U 导入无凭据）：
+                    // 歌名+歌手兜底（多候选取专辑/时长一致者；不回写凭据）；
+                    // 再反向试一次——M3U 的 EXTINF 有『歌手 - 歌名』与
+                    // 『歌名 - 歌手』两种惯例，导入拆序不定，双向都试才能对上
                     b = musicService.findBeanByMeta(e.song, e.singer,
                             e.album, e.duration);
+                    if (b == null && !e.singer.isEmpty()) {
+                        b = musicService.findBeanByMeta(e.singer, e.song,
+                                e.album, e.duration);
+                    }
                 }
                 matched.add(b);
             }
@@ -530,8 +536,13 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
                 if (bean == null) {
                     // 与 refreshUi 同口径：stableKey 对不上时歌名+歌手兜底
+                    //（含反向二次尝试，兼顾 M3U 两种拆序惯例）
                     bean = musicService.findBeanByMeta(e.song, e.singer,
                             e.album, e.duration);
+                    if (bean == null && !e.singer.isEmpty()) {
+                        bean = musicService.findBeanByMeta(e.singer, e.song,
+                                e.album, e.duration);
+                    }
                 }
                 if (bean != null && bean.getPath() != null) {
                     final LocalMusicBean coverBean = bean; // 匿名类捕获用（bean 需重赋值非 final）

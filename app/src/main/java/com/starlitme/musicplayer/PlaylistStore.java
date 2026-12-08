@@ -388,4 +388,508 @@ public final class PlaylistStore {
         }
         return base + " (" + n + ")";
     }
+
+    // ==================== 多格式导入导出（JSON/M3U/M3U8/TXT/CSV） ====================
+
+    /** 导出格式：JSON（全信息备份，本 App 可无损重导入） */
+    public static final String FMT_JSON = "json";
+    /** 导出格式：M3U8（播放器通用清单，UTF-8，内容与 M3U 一致仅扩展名差异） */
+    public static final String FMT_M3U8 = "m3u8";
+    /** 导出格式：M3U（播放器通用清单，传统通用扩展名） */
+    public static final String FMT_M3U = "m3u";
+    /** 导出格式：TXT（纯文本人读分享） */
+    public static final String FMT_TXT = "txt";
+    /** 导出格式：CSV（表格，Excel/WPS 可直接打开） */
+    public static final String FMT_CSV = "csv";
+
+    /**
+     * 按格式导出歌单为文本（找不到歌单/异常返回 null）。
+     * - json：完整元数据（与 exportJson 同）
+     * - m3u/m3u8：每首两行——#EXTINF:秒,歌手 - 歌名 + 文件名（其他播放器
+     *   导入时可按 EXTINF 元数据/文件名匹配本地库；分享与互通的标准格式）
+     * - txt：『歌单名（N 首）』+『序号. 歌名 - 歌手』逐行
+     * - csv：表头『序号,歌名,歌手,专辑,时长』一行一首
+     */
+    public static String exportText(Context c, String playlistId, String fmt) {
+        Playlist p = find(c, playlistId);
+        if (p == null) {
+            return null;
+        }
+        if (FMT_JSON.equals(fmt)) {
+            return exportJson(c, playlistId);
+        }
+        StringBuilder sb = new StringBuilder();
+        if (FMT_M3U8.equals(fmt) || FMT_M3U.equals(fmt)) {
+            sb.append("#EXTM3U\n");
+            for (Entry e : p.entries) {
+                sb.append("#EXTINF:").append(timeToSec(e.duration))
+                        .append(",").append(e.singer).append(" - ").append(e.song).append("\n");
+                sb.append(safeFileName(e.song)).append(".mp3\n");
+            }
+        } else if (FMT_CSV.equals(fmt)) {
+            sb.append("序号,歌名,歌手,专辑,时长\n");
+            int i = 1;
+            for (Entry e : p.entries) {
+                sb.append(i++).append(',').append(csvCell(e.song)).append(',')
+                        .append(csvCell(e.singer)).append(',')
+                        .append(csvCell(e.album)).append(',').append(e.duration).append('\n');
+            }
+        } else { // TXT
+            sb.append(p.name).append("（").append(p.entries.size()).append(" 首）\n");
+            int i = 1;
+            for (Entry e : p.entries) {
+                sb.append(i++).append(". ").append(e.song).append(" - ")
+                        .append(e.singer).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    /** CSV 单元格：含逗号/引号/换行加双引号包裹（内嵌引号翻倍，标准转义） */
+    private static String csvCell(String s) {
+        if (s == null) {
+            return "";
+        }
+        if (s.contains(",") || s.contains("\"") || s.contains("\n")) {
+            return '"' + s.replace("\"", "\"\"") + '"';
+        }
+        return s;
+    }
+
+    /** "mm:ss" → 秒（解析失败按 0，EXTINF 容忍 -1 但多数播放器 0 更安全） */
+    private static int timeToSec(String mmss) {
+        if (mmss == null || mmss.isEmpty()) {
+            return 0;
+        }
+        try {
+            String[] ps = mmss.split(":");
+            int sec = 0;
+            for (String part : ps) {
+                sec = sec * 60 + Integer.parseInt(part.trim());
+            }
+            return sec;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** 秒 → "mm:ss"（超 1h 保守 "mm:ss" 全分钟数折叠，与库内时长格式对齐） */
+    private static String secToTime(int sec) {
+        if (sec < 0) {
+            sec = 0;
+        }
+        return String.format(java.util.Locale.CHINA, "%02d:%02d", sec / 60, sec % 60);
+    }
+
+    /** 文件名安全化（M3U 资源行用） */
+    private static String safeFileName(String s) {
+        return s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|]", "_");
+    }
+
+    /** 去扩展名（导入时文件名兜底歌单名用） */
+    private static String stripExt(String fileName) {
+        if (fileName == null) {
+            return "";
+        }
+        int dot = fileName.lastIndexOf('.');
+        return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
+    /**
+     * 自动识别格式并导入（JSON 用内部歌单名；M3U/M3U8/TXT/CSV 无名容器，
+     * 用文件名做歌单名）。识别不了/解析零条目返回 null。
+     * 解析出的条目仅含元数据（stableKey 空）：详情页匹配时自动走
+     * 歌名+歌手兜底（与跨设备 JSON 同链路）。
+     */
+    public static Playlist importAny(Context c, String text, String fileName) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        // JSON 族（{ 或 [ 开头）：先自家格式（无损路径），再外来 App 导出格式
+        // 宽松嗅探；都不成即失败——不落到文本解析（防 JSON 字符串里的
+        // 『1. x - y』误判成条目）
+        if (t.startsWith("{") || t.startsWith("[")) {
+            Playlist p = importJson(c, text);
+            if (p != null) {
+                return p;
+            }
+            p = importForeignJson(c, text, fileName);
+            return p;
+        }
+        List<Entry> parsed = null;
+        if (t.contains("#EXTM3U") || t.contains("#EXTINF")) {
+            parsed = parseM3u(t); // M3U 与 M3U8 语法一致，同一解析
+        } else if (t.contains("序号,歌名,歌手") || t.contains("序号，歌名，歌手")) {
+            parsed = parseCsv(t);
+        } else {
+            parsed = parsePlainList(t); // TXT：『序号. 歌名 - 歌手』（兼容同类手写清单）
+        }
+        if (parsed == null || parsed.isEmpty()) {
+            return null;
+        }
+        String base = stripExt(fileName).trim();
+        if (base.isEmpty()) {
+            base = "导入歌单";
+        }
+        Playlist p = new Playlist();
+        p.id = UUID.randomUUID().toString();
+        p.name = uniqueName(c, base);
+        p.createdAt = System.currentTimeMillis();
+        p.entries.addAll(parsed);
+        List<Playlist> all = loadAll(c);
+        all.add(0, p);
+        saveAll(c, all);
+        return p;
+    }
+
+    // ==================== 外来 JSON 歌单（宽松嗅探） ====================
+
+    /** 条目歌名字段候选（按主流 App 命名惯例）：网易云 name / QQ songName /
+     *  通用 title/song/musicName */
+    private static final String[] FKEY_SONG = {
+            "song", "name", "title", "songName", "musicName"};
+    /** 条目歌手字段候选（字符串形态） */
+    private static final String[] FKEY_SINGER = {
+            "singer", "artist", "singerName", "artistName"};
+    /** 歌手数组字段候选（对象数组形态：网易云 ar / QQ singer / 通用 artists） */
+    private static final String[] FKEY_SINGERS_ARR = {"singer", "artists", "ar"};
+    /** 专辑字段候选 */
+    private static final String[] FKEY_ALBUM = {
+            "albumName", "album", "al"};
+    /** 条目容器键候选（根对象的子数组） */
+    private static final String[] FKEY_ARRAYS = {
+            "tracks", "songs", "list", "musics", "musicList", "entries", "songlist"};
+    /** 歌单名字段候选（根/playlist/data 对象） */
+    private static final String[] FKEY_PL_NAME = {"name", "title", "dissname"};
+
+    /**
+     * 外来 JSON 歌单导入（网易云/QQ 音乐/常用工具导出格式宽松嗅探）。
+     * 不认 schema 只认结构：找到"对象数组且元素含歌名特征字段"即当曲目
+     * 列表（常见包装 playlist.tracks / data.list / result.songs 等都扫得到），
+     * 条目字段宽表逐名尝试。解析不出零条目返回 null。
+     * 条目无 stableKey：详情页自动走歌名+歌手兜底匹配。
+     */
+    private static Playlist importForeignJson(Context c, String text, String fileName) {
+        try {
+            Object root = new org.json.JSONTokener(text).nextValue();
+            List<JSONObject> items = new ArrayList<>();
+            String plName = null;
+            if (root instanceof JSONArray) {
+                collectItemObjects((JSONArray) root, items);
+            } else if (root instanceof JSONObject) {
+                JSONObject obj = (JSONObject) root;
+                plName = firstNonEmpty(jsonStr(obj, FKEY_PL_NAME));
+                JSONArray arr = findItemArray(obj, 0);
+                if (arr != null) {
+                    collectItemObjects(arr, items);
+                }
+                if (plName == null || plName.isEmpty()) {
+                    // 包装层歌单名：playlist.name / data.name / data.dissname
+                    JSONObject wrap = obj.optJSONObject("playlist");
+                    if (wrap == null) {
+                        wrap = obj.optJSONObject("data");
+                    }
+                    if (wrap == null) {
+                        wrap = obj.optJSONObject("result");
+                    }
+                    if (wrap != null) {
+                        plName = firstNonEmpty(jsonStr(wrap, FKEY_PL_NAME));
+                    }
+                }
+            }
+            if (items.isEmpty()) {
+                return null;
+            }
+            String base = (plName != null && !plName.trim().isEmpty()) ? plName.trim()
+                    : stripExt(fileName).trim();
+            if (base.isEmpty()) {
+                base = "导入歌单";
+            }
+            Playlist p = new Playlist();
+            p.id = UUID.randomUUID().toString();
+            p.name = uniqueName(c, base);
+            p.createdAt = System.currentTimeMillis();
+            for (JSONObject it : items) {
+                Entry e = entryFromForeignJson(it);
+                if (e != null && !e.song.isEmpty()) {
+                    p.entries.add(e);
+                }
+            }
+            if (p.entries.isEmpty()) {
+                return null;
+            }
+            List<Playlist> all = loadAll(c);
+            all.add(0, p);
+            saveAll(c, all);
+            return p;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 从对象数组挑出条目对象（JSONObject 且含任一歌名字段；非对象元素跳过） */
+    private static void collectItemObjects(JSONArray arr, List<JSONObject> out) {
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && firstNonEmpty(jsonStr(o, FKEY_SONG)) != null) {
+                out.add(o);
+            }
+        }
+    }
+
+    /**
+     * 深扫找条目数组（≤5 层）：自身各键的数组象不象条目容器（≥1 个元素
+     * 含歌名字段）；否则递归对象值。常见 tracks/songs/list 先按已知键名
+     * 快路径试一遍再深扫。
+     */
+    private static JSONArray findItemArray(JSONObject obj, int depth) {
+        if (obj == null || depth > 5) {
+            return null;
+        }
+        // 快路径：已知容器键名（顶层优先，最省事也最准确）
+        for (String k : FKEY_ARRAYS) {
+            JSONArray a = obj.optJSONArray(k);
+            if (a != null && looksLikeItems(a)) {
+                return a;
+            }
+        }
+        // 深扫一层：所有数组键
+        java.util.Iterator<String> keys = obj.keys();
+        while (keys.hasNext()) {
+            JSONArray a = obj.optJSONArray(keys.next());
+            if (a != null && looksLikeItems(a)) {
+                return a;
+            }
+        }
+        // 再递归对象值（playlist.tracks / data.list / result.songs…）
+        keys = obj.keys();
+        while (keys.hasNext()) {
+            JSONArray found = findItemArray(obj.optJSONObject(keys.next()), depth + 1);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** 数组象不象条目容器：任一元素（最多看前 10 个）是对象且含歌名字段 */
+    private static boolean looksLikeItems(JSONArray a) {
+        int n = Math.min(a.length(), 10);
+        for (int i = 0; i < n; i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && firstNonEmpty(jsonStr(o, FKEY_SONG)) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 单条目提取：歌名/歌手/专辑/时长按字段宽表尝试；歌手数组拼接、
+     *  时长毫秒（网易云 dt 等）/秒自适应 */
+    private static Entry entryFromForeignJson(JSONObject o) {
+        Entry e = new Entry();
+        e.song = orEmpty(firstNonEmpty(jsonStr(o, FKEY_SONG)));
+        e.singer = orEmpty(firstNonEmpty(jsonStr(o, FKEY_SINGER)));
+        // 歌手对象数组：singer[{name}] / artists[{name}] / ar[{name}] 取 name 拼接
+        if (e.singer.isEmpty()) {
+            for (String k : FKEY_SINGERS_ARR) {
+                JSONArray a = o.optJSONArray(k);
+                if (a != null && a.length() > 0) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < a.length(); i++) {
+                        JSONObject so = a.optJSONObject(i);
+                        if (so == null) {
+                            continue;
+                        }
+                        String nm = firstNonEmpty(jsonStr(so, "name", "title"));
+                        if (nm != null) {
+                            if (sb.length() > 0) {
+                                sb.append('/');
+                            }
+                            sb.append(nm);
+                        }
+                    }
+                    e.singer = sb.toString();
+                    if (!e.singer.isEmpty()) {
+                        break;
+                    }
+                }
+            }
+        }
+        // 专辑：albumName 字符串 / album·al 对象取其 name（纯字符串 album 直接用）
+        for (String k : FKEY_ALBUM) {
+            Object av = o.opt(k);
+            if (av instanceof String) {
+                e.album = orEmpty((String) av);
+                if (!e.album.isEmpty()) {
+                    break;
+                }
+            } else if (av instanceof JSONObject) {
+                String nm = firstNonEmpty(jsonStr((JSONObject) av, "name", "title"));
+                if (nm != null) {
+                    e.album = nm;
+                    break;
+                }
+            }
+        }
+        // 时长：duration/dt/interval，毫秒（>10000 判 ms）自适应转 mm:ss
+        for (String k : new String[]{"duration", "dt", "interval"}) {
+            Object dv = o.opt(k);
+            if (dv instanceof Number) {
+                long v = ((Number) dv).longValue();
+                if (v > 0) {
+                    int sec = v > 10000 ? (int) (v / 1000) : (int) v;
+                    e.duration = secToTime(sec);
+                    break;
+                }
+            }
+        }
+        return e;
+    }
+
+    /** 对象里按候选键取第一个非空字符串值 */
+    private static String jsonStr(JSONObject o, String... keys) {
+        if (o == null) {
+            return null;
+        }
+        for (String k : keys) {
+            String v = o.optString(k, "");
+            if (v != null && !v.trim().isEmpty()) {
+                return v.trim();
+            }
+        }
+        return null;
+    }
+
+    /** 第一个非空串 */
+    private static String firstNonEmpty(String... vals) {
+        if (vals == null) {
+            return null;
+        }
+        for (String v : vals) {
+            if (v != null && !v.trim().isEmpty()) {
+                return v.trim();
+            }
+        }
+        return null;
+    }
+
+    /** null→空串 */
+    private static String orEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    /**
+     * M3U/M3U8 解析：#EXTINF:秒,标题 + 下一行资源。标题按『歌手 - 歌名』
+     * 惯例优先拆（拆不动整串当歌名，歌手留空）；详情页兜底匹配会反向再试，
+     * 拆反也能匹配上。无 EXTINF 的孤资源行取文件名（去扩展名）当歌名。
+     */
+    private static List<Entry> parseM3u(String text) {
+        List<Entry> out = new ArrayList<>();
+        String[] lines = text.split("\r?\n");
+        Entry pending = null; // 最近一个 EXTINF，等资源行合并
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (line.startsWith("#EXTINF:")) {
+                String meta = line.substring(8);
+                int comma = meta.indexOf(',');
+                Entry e = new Entry();
+                String title = comma >= 0 ? meta.substring(comma + 1).trim() : meta.trim();
+                e.duration = secToTime(parseSec(comma >= 0 ? meta.substring(0, comma) : "0"));
+                int sep = title.indexOf(" - ");
+                if (sep > 0 && sep + 3 < title.length()) {
+                    e.singer = title.substring(0, sep).trim();
+                    e.song = title.substring(sep + 3).trim();
+                } else {
+                    e.song = title;
+                    e.singer = "";
+                }
+                pending = e; // 资源行（若有）同条合并；无资源行也独立成条
+                out.add(e);
+            } else if (!line.startsWith("#")) {
+                String name = line;
+                int slash = Math.max(line.lastIndexOf('/'), line.lastIndexOf('\\'));
+                if (slash >= 0 && slash + 1 < line.length()) {
+                    name = line.substring(slash + 1);
+                }
+                int dot = name.lastIndexOf('.');
+                if (dot > 0) {
+                    name = name.substring(0, dot);
+                }
+                name = name.trim();
+                if (pending != null) {
+                    // 有 EXTINF：资源名仅作歌名补充（标题拆失败填回）
+                    if (pending.song.isEmpty()) {
+                        pending.song = name;
+                    }
+                } else if (!name.isEmpty()) {
+                    Entry e = new Entry();
+                    e.song = name;
+                    e.singer = "";
+                    out.add(e);
+                }
+            }
+            if (!line.startsWith("#EXTINF")) {
+                pending = null;
+            }
+        }
+        return out;
+    }
+
+    /** EXTINF 秒数容错解析（"-1"/空/非数字 → 0） */
+    private static int parseSec(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** CSV 解析：跳过表头『序号,歌名,歌手,专辑,时长』，逐行取 2~5 列（序号列忽略） */
+    private static List<Entry> parseCsv(String text) {
+        List<Entry> out = new ArrayList<>();
+        String[] lines = text.split("\r?\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.contains("序号") || line.contains("歌单名")) {
+                continue; // 表头/首行歌单名行（若有）
+            }
+            String[] cols = line.split(",", -1);
+            if (cols.length < 3) {
+                continue;
+            }
+            Entry e = new Entry();
+            e.song = cols.length > 1 ? cols[1].trim() : "";
+            e.singer = cols.length > 2 ? cols[2].trim() : "";
+            e.album = cols.length > 3 ? cols[3].trim() : "";
+            e.duration = cols.length > 4 ? cols[4].trim() : "";
+            if (!e.song.isEmpty()) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** TXT 解析：『序号. 歌名 - 歌手』逐行（本 App 导出格式；兼容同类手写清单，
+     *  歌词正则不套用——只认带序号开头的行，首行『歌单名（N 首）』自然跳过） */
+    private static List<Entry> parsePlainList(String text) {
+        List<Entry> out = new ArrayList<>();
+        String[] lines = text.split("\r?\n");
+        java.util.regex.Pattern pat = java.util.regex.Pattern.compile(
+                "^\\d+[.、]\\s*(.+?)\\s+-\\s+(.+)$");
+        for (String raw : lines) {
+            java.util.regex.Matcher m = pat.matcher(raw.trim());
+            if (m.matches()) {
+                Entry e = new Entry();
+                e.song = m.group(1).trim();
+                e.singer = m.group(2).trim();
+                out.add(e);
+            }
+        }
+        return out;
+    }
 }
