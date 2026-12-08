@@ -798,6 +798,62 @@ public class MusicService extends Service {
         return null;
     }
 
+    /** 按元数据兜底找媒体库曲目（歌单导入匹配用）：stableKey 跨设备对不上时
+     *  的退路——歌名+歌手比对（trim+忽略大小写）；多名候选（同名翻唱/多音质
+     *  版本）依次优先 专辑一致 / 时长一致 的那个，都不一致取首个；
+     *  找不到返回 null。仅匹配不回写：兜底是只读的，防止错误匹配覆盖
+     *  条目原 stableKey（真文件回来时还能精确重链） */
+    public LocalMusicBean findBeanByMeta(String song, String singer,
+                                         String album, String duration) {
+        if (song == null || song.trim().isEmpty() || singer == null) {
+            return null;
+        }
+        String s = song.trim().toLowerCase();
+        String a = singer.trim().toLowerCase();
+        LocalMusicBean first = null;
+        LocalMusicBean best = null;   // 专辑+时长双命中（直接收工）
+        LocalMusicBean albumHit = null;
+        LocalMusicBean durHit = null;
+        for (LocalMusicBean b : musicList) {
+            if (b.getSong() == null || b.getSinger() == null) {
+                continue;
+            }
+            if (!s.equals(b.getSong().trim().toLowerCase())
+                    || !a.equals(b.getSinger().trim().toLowerCase())) {
+                continue;
+            }
+            boolean albumEq = album != null && !album.isEmpty()
+                    && album.equals(b.getAlbum());
+            boolean durEq = duration != null && !duration.isEmpty()
+                    && duration.equals(b.getDuration());
+            if (first == null) {
+                first = b;
+            }
+            if (best == null && albumEq && durEq) {
+                best = b;
+            }
+            if (albumHit == null && albumEq) {
+                albumHit = b;
+            }
+            if (durHit == null && durEq) {
+                durHit = b;
+            }
+            if (best != null) {
+                break;
+            }
+        }
+        if (best != null) {
+            return best;
+        }
+        if (albumHit != null) {
+            return albumHit;
+        }
+        if (durHit != null) {
+            return durHit;
+        }
+        return first;
+    }
+
     /** 重新扫描：清空后按新过滤值重建列表，正在播放的曲目按稳定凭据找回位置不中断 */
     public void rescan() {
         String currentKey = null;
@@ -834,7 +890,9 @@ public class MusicService extends Service {
     }
 
     /** 重扫后队列重链：按 stableKey 把旧队列元素映射到新 musicList 的 bean
-     *  （旧引用已失效），被过滤掉的剔除、新出现的曲目尾部追加、当前曲重定位。
+     *  （旧引用已失效），被过滤掉的剔除、当前曲重定位；新扫描出的曲目不再
+     *  自动补尾——队列=用户定制的那批歌（与重启恢复同口径，不掺库），
+     *  未入队的新歌点播时 locateInQueue 自然入队。
      *  队列定制序保留（重链后落盘同步持久化记录） */
     private void relinkQueueAfterRescan() {
         List<LocalMusicBean> oldQueue = playQueue;
@@ -847,13 +905,6 @@ public class MusicService extends Service {
             LocalMusicBean fresh = byKey.remove(old.getStableKey());
             if (fresh != null) {
                 playQueue.add(fresh); // 保序保留
-            }
-        }
-        // 新扫描出的、队列里没有的曲目按库序补到队列尾（byKey 剩余即未入队，
-        // 用同引用判定避免 containsValue 的 O(n²)）
-        for (LocalMusicBean b : musicList) {
-            if (byKey.get(b.getStableKey()) == b) {
-                playQueue.add(b);
             }
         }
         LocalMusicBean cur = currentTrackOrNull();
@@ -988,11 +1039,14 @@ public class MusicService extends Service {
                 .putString(KEY_QUEUE_ORDER, arr.toString()).apply();
     }
 
-    /** 队列持久化：musicList 初载完成后调用——按记录的 key 序列重排队列。
+    /** 队列持久化：musicList 初载完成后调用——按记录的 key 序列精确重建队列。
      *  无记录=从未定制，不建队列（保持 null 直通，行为与旧版一致）；
      *  空数组记录=上次主动清空队列，恢复为空；
-     *  有记录则先建全量副本再按序列重排：记录里的按序放前（key 失效跳过），
-     *  未记录的（新扫描曲目）按库序补尾。当前播放曲目重定位。 */
+     *  有记录=队列重建为上次退出时那批歌原样（按记录序，key 失效=文件已删/
+     *  被过滤，跳过即队列里少这首）——不再把曲库未入队的歌补到队尾
+     *  （旧版歌单队列重启后变成「歌单+全库尾巴」，用户观感即“重启后
+     *  回到默认曲库列表”）。当前播放曲目重定位（无播放中则 -1，
+     *  restoreLastTrack 随后接管） */
     private void restoreQueueOrder() {
         String json = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getString(KEY_QUEUE_ORDER, null);
@@ -1001,32 +1055,21 @@ public class MusicService extends Service {
         }
         try {
             org.json.JSONArray arr = new org.json.JSONArray(json);
-            ensureQueue();
             if (arr.length() == 0) {
-                // 上次把队列清空到零：保持空（不做全量重建），点播任意曲会重新入队
-                playQueue.clear();
+                // 上次把队列清空到零：恢复为空（点播任意曲会重新入队）
+                playQueue = new ArrayList<>();
                 queueIndex = -1;
                 return;
             }
-            if (playQueue.size() <= 1) {
-                return;
-            }
-            List<LocalMusicBean> newOrder = new ArrayList<>(playQueue.size());
             java.util.Map<String, LocalMusicBean> byKey = new java.util.HashMap<>();
-            for (LocalMusicBean b : playQueue) {
+            for (LocalMusicBean b : musicList) {
                 byKey.put(b.getStableKey(), b);
             }
-            // 1) 记录顺序在前（key 失效=文件已删/被过滤，跳过）
+            List<LocalMusicBean> newOrder = new ArrayList<>(arr.length());
             for (int i = 0; i < arr.length(); i++) {
                 LocalMusicBean hit = byKey.remove(arr.optString(i));
                 if (hit != null) {
                     newOrder.add(hit);
-                }
-            }
-            // 未记录的新曲按库序补尾（byKey 剩余的）
-            for (LocalMusicBean b : playQueue) {
-                if (byKey.get(b.getStableKey()) == b) {
-                    newOrder.add(b);
                 }
             }
             playQueue = newOrder;

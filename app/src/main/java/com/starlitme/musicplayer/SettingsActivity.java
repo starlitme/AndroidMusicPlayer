@@ -602,6 +602,8 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 })
                 .setPositiveButton("取消", null)
                 .show();
+        // 遮罩同步渐变（DialogDim：卡片淡入淡出与背后遮罩同步，过渡自然）
+        DialogDim.attach(this, dlg);
         // 按钮内缩：样式里的 margin 会被按钮栏 addView 重置（上一版零变化的原因），
         // show() 之后按钮已入容器，代码直改 MarginLayoutParams 必生效——
         // 保存（neutral 靠左）左内缩，取消（positive 靠右）右内缩，24dp

@@ -26,6 +26,13 @@ import java.util.List;
  */
 public class PlaylistPopup {
 
+    /** 会话级浏览位置记忆：上次关闭时的（首行位置，当时正在播的队列序）。
+     *  重开时：当前曲没变 → 恢复上次浏览位置（接着看，不打断现场）；
+     *  当前曲变了（自动切到下一首/面板里点了别的歌）→ 跟随新当前曲定位。
+     *  静态字段=仅会话内有效，进程重启自然清零（重开回到跟随当前曲） */
+    private static int lastFirstVisible = -1;
+    private static int lastAnchorIndex = -2;
+
     /** 面板配色模式：跟随系统主题（主页/组内/歌单详情用） */
     public static final int THEME_FOLLOW_SYSTEM = 0;
     /** 面板配色模式：强制深色（播放页用——页面本身是封面取色暗背景沉浸风，
@@ -71,6 +78,8 @@ public class PlaylistPopup {
         card.addView(title);
 
         final int rowH = dp(host, 44);  // 行高（minHeight+padding 撑出的经验值）
+        // 列表高度固定（不随条目数变化）：与网易云一致——内容少时下方
+        // 留白，超出则内部滚动；旧版 WRAP_CONTENT 在 1/2 条时缩成小盒子很难看
         final int lvMax = (int) (host.getResources().getDisplayMetrics().heightPixels * 0.6f)
                 - dp(host, 40); // 60% 屏高减标题区
 
@@ -158,9 +167,9 @@ public class PlaylistPopup {
             }
         });
 
-        // 列表高度：条目数×行高 超过上限时收紧到上限（内部滚动）
+        // 列表高度固定=lvMax（条目少时留白，超出内部滚动）
         LinearLayout.LayoutParams lvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, lvMax);
         card.addView(lv, lvLp);
 
         refresh[0] = new Runnable() {
@@ -176,14 +185,7 @@ public class PlaylistPopup {
                 data.clear();
                 data.addAll(q);
                 title.setText("播放列表（" + data.size() + "）");
-                // 重新应用高度上限（内容变少时收缩回去）
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) lv.getLayoutParams();
-                if (data.size() * rowH > lvMax) {
-                    lp.height = lvMax;
-                } else {
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                }
-                lv.setLayoutParams(lp);
+                // 高度固定不变，无需动态调整
                 adapterRef[0].notifyDataSetChanged();
             }
         };
@@ -222,7 +224,12 @@ public class PlaylistPopup {
         popup[0].setOutsideTouchable(true);
         popup[0].setTouchable(true);
         popup[0].showAtLocation(host.getWindow().getDecorView(), Gravity.BOTTOM, 0, 0);
-        if (scrollTo >= 3) {
+        // 定位：当前曲与上次关闭时一致 → 恢复上次浏览位置（会话内记忆，
+        // 不跨重启）；变了 → 跟随新当前曲（其上方 3 行起，网易云同款）；
+        // 队列极短/无当前曲时不滚动（顶部即全景）
+        if (scrollTo == lastAnchorIndex && lastFirstVisible >= 0) {
+            lv.setSelection(Math.max(0, Math.min(lastFirstVisible, data.size() - 1)));
+        } else if (scrollTo >= 3) {
             lv.setSelection(scrollTo - 3);
         }
 
@@ -233,6 +240,10 @@ public class PlaylistPopup {
             @Override
             public void onDismiss() {
                 win.restore();
+                // 记忆快照：本次浏览位置 + 关闭瞬间的正在播队列序
+                // （重开时按此判断恢复现场还是跟随新曲）
+                lastFirstVisible = lv.getFirstVisiblePosition();
+                lastAnchorIndex = musicService.getQueueIndex();
             }
         });
     }

@@ -103,6 +103,9 @@ public class MainActivity extends AppCompatActivity
             List<LocalMusicBean> list = musicService.getMusicList();
             if (adapter == null) {
                 adapter = new LocalMusicAdapter(MainActivity.this, list);
+                // 歌曲行卡片装饰（与组内页同款：中段矩形/末行下圆角，多选选中
+                // 换轻红底）——主页单曲实例专用开启；分组 Tab 的分组行不受影响
+                adapter.setCardDecor(true);
                 adapter.setOnItemClickListener(new LocalMusicAdapter.OnItemClickListener() {
                     @Override
                     public void OnItemClick(View view, int position) {
@@ -1415,7 +1418,8 @@ public class MainActivity extends AppCompatActivity
     private void showCreatePlaylistDialog() {
         final EditText et = new EditText(this);
         et.setHint("歌单名称");
-        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("新建歌单")
                 .setView(wrapEdit(et))
                 .setPositiveButton("创建", new android.content.DialogInterface.OnClickListener() {
@@ -1429,7 +1433,7 @@ public class MainActivity extends AppCompatActivity
                     }
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .show());
     }
 
     private View wrapEdit(EditText et) {
@@ -1698,7 +1702,8 @@ public class MainActivity extends AppCompatActivity
         final EditText et = new EditText(this);
         et.setText(p.name);
         et.setSelection(et.getText().length());
-        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("重命名歌单")
                 .setView(wrapEdit(et))
                 .setPositiveButton("确定", new android.content.DialogInterface.OnClickListener() {
@@ -1713,7 +1718,7 @@ public class MainActivity extends AppCompatActivity
                     }
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .show());
     }
 
     private void exportPlaylist(PlaylistStore.Playlist p) {
@@ -1733,7 +1738,8 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void confirmDeletePlaylist(final PlaylistStore.Playlist p) {
-        new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("删除歌单")
                 .setMessage("确定删除「" + p.name + "」？（仅删歌单，不动歌曲文件）")
                 .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
@@ -1744,6 +1750,6 @@ public class MainActivity extends AppCompatActivity
                     }
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .show());
     }
 }

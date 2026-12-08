@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlertDialog 退场动画（纯 alpha）：与 DialogDim 遮罩退场（160ms 加速）严格同步 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+        android:interpolator="@android:interpolator/accelerate_quad"
+        android:fromAlpha="1.0"
+        android:toAlpha="0.0"
+        android:duration="160"/>

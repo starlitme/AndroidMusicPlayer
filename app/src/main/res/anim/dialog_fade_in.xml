@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlertDialog 进场动画（纯 alpha）：与 DialogDim 遮罩进场（200ms 减速）严格同步。
+     不用系统默认缩放动画（自定义半透明背景上退出会闪一帧全屏） -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+        android:interpolator="@android:interpolator/decelerate_quad"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0"
+        android:duration="200"/>

@@ -113,6 +113,11 @@ public final class AddToPlaylistDialog {
         }
 
         dlg.show();
+        // 遮罩同步渐变（DialogDim：卡片淡入淡出与背后遮罩同步；
+        // ctx 不一定是 Activity（理论上），instanceof 岔路保平安）
+        if (ctx instanceof android.app.Activity) {
+            DialogDim.attach((android.app.Activity) ctx, dlg);
+        }
     }
 
     /**
@@ -247,7 +252,7 @@ public final class AddToPlaylistDialog {
         final EditText et = new EditText(ctx);
         et.setHint("歌单名称");
         View wrap = wrapEdit(ctx, et);
-        new AlertDialog.Builder(ctx, forceDark
+        androidx.appcompat.app.AlertDialog created = new AlertDialog.Builder(ctx, forceDark
                         ? R.style.ThemeOverlay_MusicPlayer_AlertDialog_Dark
                         : R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("新建歌单")
@@ -266,6 +271,10 @@ public final class AddToPlaylistDialog {
                         })
                 .setNegativeButton("取消", null)
                 .show();
+        // 遮罩同步渐变（DialogDim）
+        if (ctx instanceof android.app.Activity) {
+            DialogDim.attach((android.app.Activity) ctx, created);
+        }
     }
 
     /** 把曲目列表加入目标歌单（stableKey 逐首查重；单曲与批量 Toast 文案自适应） */

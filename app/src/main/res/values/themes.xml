@@ -32,22 +32,24 @@
          在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
          colorAccent/colorSecondary 兼容 AppCompat 旧路径。
          windowBackground=悬浮窗风格（alert_dialog_bg：16dp 圆角+日白/夜深
-         +0.5dp 细描边，与悬浮迷你栏/底栏同款配色）→ 全 App 弹窗统一样式 -->
+         +0.5dp 细描边，与悬浮迷你栏/底栏同款配色）→ 全 App 弹窗统一样式；
+         遮罩：关闭系统 dim（Android 12+ 不跟随窗体动画，瞬间盖/掀割裂），
+         由 DialogDim 在各弹窗调用处同步做宿主遮罩渐变 -->
     <style name="ThemeOverlay.MusicPlayer.AlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="colorPrimary">@color/neteas_red</item>
         <item name="android:colorPrimary">@color/neteas_red</item>
         <item name="colorSecondary">@color/neteas_red</item>
         <item name="colorAccent">@color/neteas_red</item>
         <item name="android:windowBackground">@drawable/alert_dialog_bg</item>
-        <!-- 淡入淡出动画（系统缩放/位移默认动画在自定义背景上退出时会闪一帧全屏，
-             fade 动画只有 alpha 变化无跳变） -->
+        <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@style/MusicPlayer.DialogFade</item>
     </style>
 
-    <!-- 弹窗淡入淡出（消除退出时背景跳变闪烁） -->
+    <!-- 弹窗淡入淡出（纯 alpha，与 DialogDim 遮罩同参同步：进 200ms 减速/出 160ms 加速；
+         消除退出时背景跳变闪烁，也不旧闪旧缩放动画的全屏帧） -->
     <style name="MusicPlayer.DialogFade" parent="@android:style/Animation.Dialog">
-        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
-        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+        <item name="android:windowEnterAnimation">@anim/dialog_fade_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_fade_out</item>
     </style>
 
     <!-- PopupMenu Widget 样式：半透明悬浮背景（popup_menu_bg：90% 不透明+透视，

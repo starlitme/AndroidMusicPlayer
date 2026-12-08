@@ -274,12 +274,15 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 工具栏：播放全部 | 排序（分组 Tab 时隐藏，Java 控制） -->
+            <!-- 工具栏=歌曲卡片首行（组内页同款样式）：播放全部 | 排序。
+                 固定在列表上方不随列表滚动（主页常驻可达；组内页是随列表滚+吸顶）；
+                 上两角圆 12dp 与下方卡片歌曲行平接，红渐变圆键，文字日夜双态 -->
             <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="52dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
+                    android:background="@drawable/group_card_top"
                     android:id="@+id/local_music_toolbar"
                     android:paddingLeft="16dp"
                     android:paddingRight="16dp">
@@ -292,21 +295,33 @@
                         android:background="?attr/selectableItemBackground"
                         android:id="@+id/local_music_btn_play_all">
 
-                    <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:src="@drawable/ic_wyy_play"
-                            android:tint="@color/neteas_red"
-                            android:contentDescription="@null"/>
+                    <FrameLayout
+                            android:layout_width="32dp"
+                            android:layout_height="32dp">
+
+                        <View
+                                android:layout_width="32dp"
+                                android:layout_height="32dp"
+                                android:background="@drawable/wyy_play_button_bg_selector"/>
+
+                        <ImageView
+                                android:layout_width="32dp"
+                                android:layout_height="32dp"
+                                android:scaleType="fitCenter"
+                                android:padding="6.5dp"
+                                android:src="@drawable/ic_wyy_play"
+                                android:contentDescription="@null"/>
+                    </FrameLayout>
 
                     <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginLeft="6dp"
+                            android:layout_marginLeft="12dp"
                             android:id="@+id/local_music_play_all_text"
                             android:text="播放全部（共 0 首）"
-                            android:textSize="14sp"
-                            android:textColor="@color/neteas_red"/>
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/menu_text"/>
                 </LinearLayout>
 
                 <Space

@@ -858,12 +858,12 @@ public class NowPlayingActivity extends AppCompatActivity
         }
         // 播放页恒深色弹窗：日间模式也与暗色模式观感一致（深底+浅字），
         // 文字色同歌词配色（主 #FFF2F2F2 / 次 #FFB4B4B4）
-        new androidx.appcompat.app.AlertDialog.Builder(
+        DialogDim.attach(this, new androidx.appcompat.app.AlertDialog.Builder(
                 this, R.style.ThemeOverlay_MusicPlayer_AlertDialog_Dark)
                 .setTitle("文件详情")
                 .setMessage(sb)
                 .setPositiveButton("确定", null)
-                .show();
+                .show());
     }
 
     // ==================== 歌词 ====================

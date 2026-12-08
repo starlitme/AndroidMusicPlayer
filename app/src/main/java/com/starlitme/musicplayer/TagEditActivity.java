@@ -480,7 +480,8 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         // Android 11+：优先"所有文件访问"快路径（File 直写最快、无逐弹框）；
         // 未授权先引导去系统设置页开启（一次授权永久有效），取消则不保存
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            new AlertDialog.Builder(this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+            DialogDim.attach(this, new AlertDialog.Builder(this,
+                    R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                     .setTitle("需要所有文件访问权限")
                     .setMessage("修改标签需要写入音频文件本身，请在下一页允许《" + getString(R.string.app_name) + "》管理所有文件（只需授权一次）。")
                     .setPositiveButton("去授权", new android.content.DialogInterface.OnClickListener() {
@@ -499,7 +500,7 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
                         }
                     })
                     .setNegativeButton("取消", null)
-                    .show();
+                    .show());
             return;
         }
         // Android 10：写媒体库 uri 要求引用有效（29 走 uri 路径时才拦）

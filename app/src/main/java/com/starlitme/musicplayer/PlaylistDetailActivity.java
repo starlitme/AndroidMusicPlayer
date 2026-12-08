@@ -286,7 +286,14 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         matched.clear();
         if (musicService != null) {
             for (PlaylistStore.Entry e : playlist.entries) {
-                matched.add(musicService.findBeanByStableKey(e.stableKey));
+                LocalMusicBean b = musicService.findBeanByStableKey(e.stableKey);
+                if (b == null) {
+                    // stableKey 对不上（跨设备导入 URI 变了/路径变了）：
+                    // 歌名+歌手兜底（多候选取专辑/时长一致者；不回写凭据）
+                    b = musicService.findBeanByMeta(e.song, e.singer,
+                            e.album, e.duration);
+                }
+                matched.add(b);
             }
         } else {
             for (int i = 0; i < playlist.entries.size(); i++) {
@@ -520,13 +527,19 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         applyCoverTheme(null);
         if (musicService != null && coverLoadingTag == null) {
             for (final PlaylistStore.Entry e : playlist.entries) {
-                final LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
+                LocalMusicBean bean = musicService.findBeanByStableKey(e.stableKey);
+                if (bean == null) {
+                    // 与 refreshUi 同口径：stableKey 对不上时歌名+歌手兜底
+                    bean = musicService.findBeanByMeta(e.song, e.singer,
+                            e.album, e.duration);
+                }
                 if (bean != null && bean.getPath() != null) {
+                    final LocalMusicBean coverBean = bean; // 匿名类捕获用（bean 需重赋值非 final）
                     coverLoadingTag = "h";
                     new Thread(new Runnable() {
                         @Override
                         public void run() {
-                            final Bitmap result = CoverLoader.load(PlaylistDetailActivity.this, bean);
+                            final Bitmap result = CoverLoader.load(PlaylistDetailActivity.this, coverBean);
                             runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
@@ -558,7 +571,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         boolean has = playlist.cover != null;
         final String[] items = has ? new String[]{"更换封面", "恢复默认封面"}
                 : new String[]{"更换封面"};
-        new androidx.appcompat.app.AlertDialog.Builder(
+        DialogDim.attach(this, new androidx.appcompat.app.AlertDialog.Builder(
                 this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("歌单封面")
                 .setItems(items, new android.content.DialogInterface.OnClickListener() {
@@ -584,7 +597,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     }
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .show());
     }
 
     /** 相册图 → 封面 base64（长边≤720/JPEG 85：SP 存储体积与观感的平衡，
