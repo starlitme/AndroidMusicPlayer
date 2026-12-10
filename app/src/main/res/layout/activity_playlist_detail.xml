@@ -154,8 +154,8 @@
     </LinearLayout>
 
     <!-- 吸顶播放全部行（滑上去后钉在标题栏下不消失，与组内页同款）：
-         覆盖层不占布局位，topMargin 57dp=标题栏 56dp+分隔线 1dp；
-         背景卡片色实底+底线分隔（歌单版无排序键） -->
+          覆盖层不占布局位，topMargin 57dp=标题栏 56dp+分隔线 1dp；
+          背景卡片色实底+底线分隔（含排序键，与组内页一致） -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -208,6 +208,24 @@
                         android:textColor="@color/menu_text"
                         android:id="@+id/pps_text"/>
             </LinearLayout>
+
+            <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"/>
+
+            <!-- 吸顶行排序键（与卡片首行双入口同步，组内页同款样式） -->
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:text="排序：默认"
+                    android:textSize="13sp"
+                    android:textColor="@color/grey_light"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:id="@+id/pl_sticky_sort"/>
         </LinearLayout>
 
         <View

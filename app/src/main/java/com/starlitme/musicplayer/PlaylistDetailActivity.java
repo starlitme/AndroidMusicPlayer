@@ -91,6 +91,15 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private View miniVinyl;
     private ImageView miniCoverIv;
 
+    /** 列表排序（组内页同款，视图序不写盘）：0=默认(添加顺序) 1=歌名 2=歌手 */
+    private int sortField = 0;
+    private boolean sortAsc = true;
+    /** 显示顺序表：显示位置 → 条目索引（entries 下标）；排序只动此表不动
+     *  存储顺序，退出页面即恢复，与组内页行为一致 */
+    private final java.util.ArrayList<Integer> entryOrder = new java.util.ArrayList<>();
+    private TextView sortBtn;       // 卡片首行排序键（ppa_sort）
+    private TextView stickySortTv;  // 吸顶行排序键（pl_sticky_sort）
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -138,6 +147,9 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         stickyBar = findViewById(R.id.pl_sticky_bar);
         stickyPlayTv = findViewById(R.id.pps_text);
         stickyRow = findViewById(R.id.pps_row);
+        // 吸顶行排序键（与卡片首行双入口，组内页同款）
+        stickySortTv = findViewById(R.id.pl_sticky_sort);
+        stickySortTv.setOnClickListener(this);
 
         titleTv.setText(playlist.name);
         // 沉浸头：初始列表在顶，标题栏透明、歌名/计数/分隔线渐显（滚动后逐步现出）
@@ -190,6 +202,29 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         }
         titleTv.setText(playlist.name);
         refreshUi();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
+        if (bound && musicService != null && !musicService.isServiceAlive()) {
+            rebindMusicService();
+        }
+    }
+
+    /** 断开旧绑定重新 startService+bind 拉活重建服务（新实例经
+     *  onServiceConnected 回填 musicService）；异常安全（旧连接可能已断） */
+    private void rebindMusicService() {
+        try {
+            unbindService(connection);
+        } catch (Throwable ignored) {
+        }
+        bound = false;
+        musicService = null;
+        startService(new Intent(this, MusicService.class));
+        bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
+        bound = true;
     }
 
     @Override
@@ -283,6 +318,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         if (playlist == null) {
             return;
         }
+        // 条目数可能变（外部加入/移出）：显示序表重建（保持当前排序方式）
+        rebuildOrder();
         matched.clear();
         if (musicService != null) {
             for (PlaylistStore.Entry e : playlist.entries) {
@@ -550,7 +587,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     new Thread(new Runnable() {
                         @Override
                         public void run() {
-                            final Bitmap result = CoverLoader.load(PlaylistDetailActivity.this, coverBean);
+                            final Bitmap result = CoverLoader.load(
+                                    PlaylistDetailActivity.this, coverBean, 720);
                             runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
@@ -697,6 +735,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             if (musicService != null) {
                 PlaylistPopup.show(this, musicService);
             }
+        } else if (id == R.id.pl_sticky_sort) {
+            showSortMenu(v);
         } else if (id == R.id.pl_select_all) {
             // 全选/全不选切换（全选=当前全部条目，含未匹配的）
             if (!entrySelectMode) {
@@ -773,8 +813,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 bindPlayAll((PlayAllVH) holder);
                 return;
             }
-            // 条目索引（选中集/条目操作均用此坐标；0=header 1=播放全部行）
-            final int entryPos = position - 2;
+            // 显示位置（0=header 1=播放全部行）→ 经 entryOrder 映射成条目真实索引；
+            // 排序只动显示序，选中集/移出/三点操作全用真实索引不漂移
+            final int displayPos = position - 2;
+            final int entryPos = entryOrder.get(displayPos);
             final PlaylistStore.Entry e = playlist.entries.get(entryPos);
             final LocalMusicBean bean = matched.get(entryPos);
             boolean ok = bean != null;
@@ -787,7 +829,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 // 旧代码这里误用 rv position（含 header 偏移），
                 // 点第 N 行时渲染检查的是第 N+1 行的选中态 → 勾选滞后一行的根源
                 boolean sel = entrySelected.contains(entryPos);
-                boolean last = entryPos == playlist.entries.size() - 1;
+                boolean last = displayPos == playlist.entries.size() - 1;
                 h.itemView.setBackgroundResource(sel
                         ? (last ? R.drawable.group_card_bottom_sel : R.drawable.group_card_mid_sel)
                         : (last ? R.drawable.group_card_bottom : R.drawable.group_card_mid));
@@ -818,9 +860,9 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 h.itemView.setOnLongClickListener(v -> true); // 多选态长按无操作
                 h.moreIv.setVisibility(View.GONE);
             } else {
-                h.itemView.setBackgroundResource(entryPos == playlist.entries.size() - 1
+                h.itemView.setBackgroundResource(displayPos == playlist.entries.size() - 1
                         ? R.drawable.group_card_bottom : R.drawable.group_card_mid);
-                h.numTv.setText(String.valueOf(entryPos + 1));
+                h.numTv.setText(String.valueOf(displayPos + 1));
                 h.numTv.setVisibility(View.VISIBLE);
                 h.indicatorIv.setVisibility(View.GONE);
                 h.indicatorIv.setBackground(null);
@@ -883,6 +925,104 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             // +2 = 头部项 + 播放全部行
             return playlist == null ? 0 : playlist.entries.size() + 2;
         }
+    }
+
+    // ==================== 列表排序（组内页同款：卡片首行 + 吸顶双入口，视图序不写盘） ====================
+
+    /** 排序菜单（组内页同款）：默认顺序 / 歌名 / 歌手；点当前项切换升降序，
+     *  当前项与方向在菜单里标注；多选态不响应（先完成多选再排序） */
+    private void showSortMenu(View anchor) {
+        if (entrySelectMode) {
+            return;
+        }
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 0, 0, "默认顺序" + (sortField == 0 ? "（当前）" : ""));
+        pm.getMenu().add(0, 1, 1, sortLabel(1, "歌名"));
+        pm.getMenu().add(0, 2, 2, sortLabel(2, "歌手"));
+        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                int f = item.getItemId();
+                if (f == 0) {
+                    sortField = 0;
+                    sortAsc = true;
+                } else {
+                    // 同项再点切方向（组内页同款）
+                    sortAsc = sortField != f || !sortAsc;
+                    sortField = f;
+                }
+                rebuildOrder();
+                if (rv.getAdapter() != null) {
+                    rv.getAdapter().notifyDataSetChanged();
+                }
+                return true;
+            }
+        });
+        pm.show();
+    }
+
+    private String sortLabel(int field, String label) {
+        if (sortField != field) {
+            return label;
+        }
+        return label + (sortAsc ? " ↑（当前）" : " ↓（当前）");
+    }
+
+    /** 重建显示顺序表：默认=自然序（添加顺序）；歌名/歌手按 Collator 中文
+     *  拼音序（与曲库/组内页同规则），歌手序次级按歌名；只影响显示与播放
+     *  队列，不改歌单存储顺序（退出页面即恢复） */
+    private void rebuildOrder() {
+        entryOrder.clear();
+        if (playlist != null) {
+            for (int i = 0; i < playlist.entries.size(); i++) {
+                entryOrder.add(i);
+            }
+        }
+        if (sortField != 0 && playlist != null && !playlist.entries.isEmpty()) {
+            final java.text.Collator coll =
+                    java.text.Collator.getInstance(java.util.Locale.CHINA);
+            final int f = sortField;
+            java.util.Collections.sort(entryOrder, new java.util.Comparator<Integer>() {
+                @Override
+                public int compare(Integer a, Integer b) {
+                    PlaylistStore.Entry ea = playlist.entries.get(a);
+                    PlaylistStore.Entry eb = playlist.entries.get(b);
+                    String ka = f == 1 ? nullSafe(ea.song) : nullSafe(ea.singer);
+                    String kb = f == 1 ? nullSafe(eb.song) : nullSafe(eb.singer);
+                    int cmp = coll.compare(ka, kb);
+                    if (cmp == 0 && f == 2) {
+                        cmp = coll.compare(nullSafe(ea.song), nullSafe(eb.song));
+                    }
+                    return sortAsc ? cmp : -cmp;
+                }
+            });
+        }
+        updateSortText();
+    }
+
+    /** 排序文案双入口同步（卡片首行 + 吸顶行，组内页同款） */
+    private void updateSortText() {
+        String text;
+        switch (sortField) {
+            case 1:
+                text = "排序：歌名" + (sortAsc ? "↑" : "↓");
+                break;
+            case 2:
+                text = "排序：歌手" + (sortAsc ? "↑" : "↓");
+                break;
+            default:
+                text = "排序：默认";
+        }
+        if (sortBtn != null) {
+            sortBtn.setText(text);
+        }
+        if (stickySortTv != null) {
+            stickySortTv.setText(text);
+        }
+    }
+
+    private static String nullSafe(String s) {
+        return s == null ? "" : s;
     }
 
     // ==================== 条目多选（长按进入，批量移出歌单） ====================
@@ -1004,22 +1144,33 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     /** 播放全部行 ViewHolder（卡片首行：红渐变圆键+可播计数，日夜双态文字） */
     private static class PlayAllVH extends RecyclerView.ViewHolder {
         final TextView playAllTv;
+        final TextView sortTv; // 排序键（组内页同款）
         final View row;
 
         PlayAllVH(View v) {
             super(v);
             playAllTv = v.findViewById(R.id.ppa_text);
+            sortTv = v.findViewById(R.id.ppa_sort);
             row = v.findViewById(R.id.ppa_row);
         }
     }
 
-    /** 卡片首行绑定：播放全部（可播计数；吸顶行文案同步） */
+    /** 卡片首行绑定：播放全部 + 排序键（组内页同款；吸顶行文案同步） */
     private void bindPlayAll(final PlayAllVH h) {
         String text = okCount > 0 ? "播放全部(" + okCount + ")" : "播放全部(0)";
         h.playAllTv.setText(text);
         if (stickyPlayTv != null) {
             stickyPlayTv.setText(text);
         }
+        // 排序键：holder 唯一（播放全部行仅一项），引用交给文案同步器
+        sortBtn = h.sortTv;
+        sortBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSortMenu(v);
+            }
+        });
+        updateSortText();
         h.row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1063,12 +1214,17 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         }
     }
 
-    /** 构造歌单序播放队列（仅可播条目，bean 引用序列） */
+    /** 构造歌单序播放队列（仅可播条目，按当前显示顺序——含排序态） */
     private List<LocalMusicBean> buildQueueOrder() {
         List<LocalMusicBean> order = new ArrayList<>();
-        for (LocalMusicBean b : matched) {
-            if (b != null) {
-                order.add(b);
+        if (playlist != null) {
+            for (int i = 0; i < playlist.entries.size(); i++) {
+                // 防御：显示序表与条目数不一致时回退自然序
+                int idx = i < entryOrder.size() ? entryOrder.get(i) : i;
+                LocalMusicBean b = idx < matched.size() ? matched.get(idx) : null;
+                if (b != null) {
+                    order.add(b);
+                }
             }
         }
         return order;
@@ -1080,15 +1236,14 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private void showEntryMenu(View anchor, final int position,
                                final LocalMusicBean bean, final PlaylistStore.Entry entry) {
         // 悬浮窗风格菜单（与全 App 弹窗同款圆角描边）
+        // 图标随 add 链式设置：未匹配条目不 add 0/1 两项，若沿用 add 后再
+        // findItem(0/1).setIcon 的写法会拿到 null → NPE 闪退（本次修复点）
         PopupMenu pm = new PopupMenu(this, anchor);
         if (bean != null) {
-            pm.getMenu().add(0, 0, 0, "下一首播放");
-            pm.getMenu().add(0, 1, 1, "添加至播放列表");
+            pm.getMenu().add(0, 0, 0, "下一首播放").setIcon(R.drawable.ic_wyy_next);
+            pm.getMenu().add(0, 1, 1, "添加至播放列表").setIcon(R.drawable.ic_wyy_playlist);
         }
-        pm.getMenu().add(0, 2, 2, "移出歌单");
-        pm.getMenu().findItem(0).setIcon(R.drawable.ic_wyy_next);
-        pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_playlist);
-        pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_delete);
+        pm.getMenu().add(0, 2, 2, "移出歌单").setIcon(R.drawable.ic_wyy_delete);
         MainActivity.applyMenuIcons(pm.getMenu(), this);
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override

@@ -51,6 +51,17 @@
                 android:contentDescription="@null"
                 android:id="@+id/item_playlist_icon"/>
 
+        <!-- 多选勾选圈（管理歌单态 Java 控制显隐）：盖封面右上角，
+             选中=红底白勾、未选=透明圈灰描边（与歌单详情页条目多选同款） -->
+        <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="top|end"
+                android:scaleType="centerInside"
+                android:visibility="gone"
+                android:contentDescription="@null"
+                android:id="@+id/item_playlist_check"/>
+
         <!-- 方案A 角标小白心：容器 30dp 中实际绘制 14dp（右下内缩 0），
              淡红主心的对比层，模拟官方封面右下小爱心 -->
         <ImageView

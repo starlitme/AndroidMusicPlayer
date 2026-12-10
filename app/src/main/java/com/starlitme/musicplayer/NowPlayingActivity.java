@@ -426,9 +426,13 @@ public class NowPlayingActivity extends AppCompatActivity
 
                 // ---- 黑胶组（仅可见时结算；切皮肤/进歌词页后不可见不折腾） ----
                 if (discAreaView.getVisibility() == View.VISIBLE && discView.getWidth() > 0) {
-                    // 缩放比：高度按扣除顶距与底垫后的剩余空间容纳唱片盒，
-                    // 宽度按扣除左右垫后的可用宽；正常窗口两者 ≥1 取 1（零改动）
-                    float byHeight = (availH - topMarginPx - padPx) / boxPx;
+                    // 缩放比：高度按「等比顶距+等比组高」整体占位结算——顶距随组
+                    // 收缩（钉在 84×scale，见 tyTopPin），预算也必须等比（84+276 整体），
+                    // 不能按全值 84 扣：旧公式同一笔顶距扣两次（预算扣 84、位置只占
+                    // 84×scale），小窗唱片被过度缩小又钉在最上沿，下方留白爆炸
+                    //（即"唱片很小且离按钮很远"的根源）；宽度按扣除左右垫后的可用宽；
+                    // 正常窗口两者 ≥1 取 1（零改动）
+                    float byHeight = (availH - padPx) / (topMarginPx + boxPx);
                     float byWidth = (availW - 2 * padPx) / boxPx;
                     float scale = Math.min(1f, Math.min(byHeight, byWidth));
                     if (scale < minScale) {
@@ -534,6 +538,29 @@ public class NowPlayingActivity extends AppCompatActivity
                 }
             }
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
+        if (bound && musicService != null && !musicService.isServiceAlive()) {
+            rebindMusicService();
+        }
+    }
+
+    /** 断开旧绑定重新 startService+bind 拉活重建服务（新实例经
+     *  onServiceConnected 回填 musicService）；异常安全（旧连接可能已断） */
+    private void rebindMusicService() {
+        try {
+            unbindService(connection);
+        } catch (Throwable ignored) {
+        }
+        bound = false;
+        musicService = null;
+        startService(new Intent(this, MusicService.class));
+        bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
+        bound = true;
     }
 
     @Override

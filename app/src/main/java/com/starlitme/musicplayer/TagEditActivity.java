@@ -205,6 +205,29 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
+        if (bound && musicService != null && !musicService.isServiceAlive()) {
+            rebindMusicService();
+        }
+    }
+
+    /** 断开旧绑定重新 startService+bind 拉活重建服务（新实例经
+     *  onServiceConnected 回填 musicService）；异常安全（旧连接可能已断） */
+    private void rebindMusicService() {
+        try {
+            unbindService(connection);
+        } catch (Throwable ignored) {
+        }
+        bound = false;
+        musicService = null;
+        startService(new Intent(this, MusicService.class));
+        bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
+        bound = true;
+    }
+
+    @Override
     protected void onDestroy() {
         if (bound) {
             unbindService(connection);

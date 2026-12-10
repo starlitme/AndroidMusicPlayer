@@ -87,10 +87,28 @@ public class MainActivity extends AppCompatActivity
     private RecyclerView playlistRv;
     private List<PlaylistStore.Playlist> playlists;
     private PlaylistListAdapter playlistAdapter;
+    /** 歌单多选态（长按歌单行进入）：勾选圈切换选中，批量导出为合集 JSON */
+    private boolean plSelectMode = false;
+    /** 选中歌单 id 集（按 id 不按 position，重读列表后仍稳定） */
+    private final java.util.HashSet<String> plSelectedIds = new java.util.HashSet<>();
+    private TextView plSelectCountTv, plSelectAllBtn;
+    /** 本次 SAF 导出是否歌单批量合集（写入成功后退出多选态用） */
+    private boolean pendingExportBatch = false;
+    /** 待目录批量导出的歌单与格式（选完目标文件夹后逐个建文件写入） */
+    private List<PlaylistStore.Playlist> pendingTreeExport;
+    private String pendingTreeExportFmt;
     /** 歌单首曲封面会话缓存（列表页）：key=歌单id:条目数 → 位图；
-     *  避免每次滚动重绑都重新提取内嵌封面（IO+解码，tag 变了自动失效） */
+     *  避免每次滚动重绑都重新提取内嵌封面（IO+解码，tag 变了自动失效）。
+     *  按 KB 计上限 24MB（重写 sizeOf）：旧版按张数计（LruCache<>(24)），
+     *  单张全尺寸内嵌封面可达 36MB，24 张理论上限 860MB——后台内存
+     *  涨到几百 MB 的主源头；现配合 192px 降采样，单张 ~150KB 很难摸到上限 */
     private final android.util.LruCache<String, Bitmap> plCoverCache =
-            new android.util.LruCache<>(24);
+            new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(String key, Bitmap value) {
+                    return value.getByteCount();
+                }
+            };
 
     private LocalMusicAdapter adapter;
     private MusicService musicService;
@@ -172,13 +190,46 @@ public class MainActivity extends AppCompatActivity
     protected void onStart() {
         super.onStart();
         if (!bound) {
+            // 服务重启兑底（挂后台被系统杀后再回前台）：重绑前必须先 startService
+            // ——绑定重建的服务只有拿到 started 身份，退后台 unbind 后才能靠
+            // started+前台态存活；bound-only 服务最后一个绑定断开即销毁
+            //（前台态也保不住，“退后台立刻停播”的根源）
+            startService(new Intent(this, MusicService.class));
             bound = true;
             bindService(new Intent(this, MusicService.class), connection, Context.BIND_AUTO_CREATE);
+        } else if (musicService != null && !musicService.isServiceAlive()) {
+            // 同进程服务被单独停过（onServiceDisconnected 不回调的盲区）：
+            // musicService 还是已 onDestroy 的死实例，断开重绑拉新
+            rebindMusicService();
         } else if (musicService != null) {
             // 服务已连接（如从详情页/设置页返回）时主动补注册，不依赖 onServiceConnected 回调
             musicService.addUiListener(this);
             refreshUiFromService();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉活。
+        // musicService==null 且 bound=刚绑未回调，属正常态不折腾
+        if (bound && musicService != null && !musicService.isServiceAlive()) {
+            rebindMusicService();
+        }
+    }
+
+    /** 断开旧绑定重新 startService+bind：拉起重建服务（新实例经
+     *  onServiceConnected 回填 musicService）；异常安全（旧连接可能已断） */
+    private void rebindMusicService() {
+        try {
+            unbindService(connection);
+        } catch (Throwable ignored) {
+        }
+        bound = false;
+        musicService = null;
+        startService(new Intent(this, MusicService.class));
+        bindService(new Intent(this, MusicService.class), connection, Context.BIND_AUTO_CREATE);
+        bound = true;
     }
 
     @Override
@@ -290,7 +341,7 @@ public class MainActivity extends AppCompatActivity
         });
         // 初始态：曲库 Tab 高亮+浮起（XML 只静态写着色，动效靠这次调用打底）
         updateNavHighlight();
-        // 歌单区：新建/导入
+        // 歌单区：新建/导入（官方图标按钮，监听同前）
         findViewById(R.id.playlist_create).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -301,6 +352,41 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onClick(View v) {
                 importPlaylistFile();
+            }
+        });
+        // 歌单多选工具条：全选/全不选、导出、取消
+        plSelectCountTv = findViewById(R.id.pl_select_count);
+        plSelectAllBtn = findViewById(R.id.pl_select_all);
+        plSelectAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!plSelectMode || playlists == null) {
+                    return;
+                }
+                if (plSelectedIds.size() >= playlists.size()) {
+                    plSelectedIds.clear();
+                } else {
+                    plSelectedIds.clear();
+                    for (PlaylistStore.Playlist p : playlists) {
+                        plSelectedIds.add(p.id);
+                    }
+                }
+                if (playlistAdapter != null) {
+                    playlistAdapter.notifyDataSetChanged();
+                }
+                updatePlSelectCount();
+            }
+        });
+        findViewById(R.id.pl_select_export).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exportSelectedPlaylists();
+            }
+        });
+        findViewById(R.id.pl_select_cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exitPlSelectMode();
             }
         });
         homeContent = findViewById(R.id.local_music_content_home);
@@ -843,10 +929,14 @@ public class MainActivity extends AppCompatActivity
         pm.show();
     }
 
-    /** 返回键：多选态优先退出多选（不退 App）；搜索态同理（已有）；
-     *  非 App 主页场景不拦截 */
+    /** 返回键：歌单多选态优先退出（歌单页无歌曲多选/搜索态冲突）；
+     *  再歌曲多选态、搜索态；非 App 主页场景不拦截 */
     @Override
     public void onBackPressed() {
+        if (plSelectMode) {
+            exitPlSelectMode();
+            return;
+        }
         if (adapter != null && adapter.isSelectMode()) {
             exitSelectMode();
             return;
@@ -1322,6 +1412,10 @@ public class MainActivity extends AppCompatActivity
             return;
         }
         showPlaylistPage = toPlaylist;
+        // 切主页时退出歌单多选（工具条不跨页遗留）
+        if (!toPlaylist && plSelectMode) {
+            exitPlSelectMode();
+        }
         homeContent.setVisibility(toPlaylist ? View.GONE : View.VISIBLE);
         playlistContent.setVisibility(toPlaylist ? View.VISIBLE : View.GONE);
         updateNavHighlight();
@@ -1452,9 +1546,11 @@ public class MainActivity extends AppCompatActivity
 
     private static final int REQ_IMPORT_PLAYLIST = 10;
     private static final int REQ_EXPORT_PLAYLIST = 11;
+    /** 每歌单一个文件的目录批量导出：选目标文件夹（ACTION_OPEN_DOCUMENT_TREE） */
+    private static final int REQ_EXPORT_PLAYLIST_TREE = 12;
     private String pendingExportText;
 
-    /** 导入歌单（SAF 选文件：JSON/M3U/M3U8/TXT/CSV 自动识别）。
+    /** 导入歌单（SAF 选文件：JSON/M3U/M3U8/TXT/CSV 自动识别；支持多选）。
      *  不限 MIME：EXTRA_MIME_TYPES 是严格过滤，csv 这类 MIME 登记纷杂的文件
      *  （text/comma-separated-values / application/vnd.ms-excel /
      *  application/octet-stream…）不在名单里会被置灰选不了；
@@ -1463,7 +1559,24 @@ public class MainActivity extends AppCompatActivity
         Intent it = new Intent(Intent.ACTION_GET_CONTENT);
         it.addCategory(Intent.CATEGORY_OPENABLE);
         it.setType("*/*");
+        // 多选：系统文件选择器（DocumentsUI）长按勾选多个文件，结果经
+        // ClipData 返回；第三方文件管理器不支持时自然退化为单选
+        it.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(Intent.createChooser(it, "选择歌单文件"), REQ_IMPORT_PLAYLIST);
+    }
+
+    /** SAF uri → UTF-8 全文（导入解析用；异常向上抛给调用方计数） */
+    private String readTextFromUri(android.net.Uri uri) throws java.io.IOException {
+        java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(
+                        getContentResolver().openInputStream(uri), "UTF-8"));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            sb.append(line).append('\n');
+        }
+        reader.close();
+        return sb.toString();
     }
 
     /** 查 SAF 文件显示名（导入时 M3U/TXT/CSV 无名容器用它做歌单名） */
@@ -1489,32 +1602,80 @@ public class MainActivity extends AppCompatActivity
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_IMPORT_PLAYLIST) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                try {
-                    java.io.BufferedReader reader = new java.io.BufferedReader(
-                            new java.io.InputStreamReader(
-                                    getContentResolver().openInputStream(data.getData()), "UTF-8"));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line).append('\n');
+            if (resultCode == RESULT_OK && data != null) {
+                // 多选：所选文件经 ClipData 携带（系统选择器）；单选仍走 getData
+                java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+                if (data.getClipData() != null) {
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                        android.net.Uri u = data.getClipData().getItemAt(i).getUri();
+                        if (u != null) {
+                            uris.add(u);
+                        }
                     }
-                    reader.close();
-                    String fileName = queryFileName(data.getData());
-                    PlaylistStore.Playlist p = PlaylistStore.importAny(
-                            this, sb.toString(), fileName);
-                    if (p == null) {
-                        Toast.makeText(this, "导入失败：不是有效的歌单文件"
-                                + "（支持 JSON / M3U / M3U8 / TXT / CSV）",
-                                Toast.LENGTH_LONG).show();
-                    } else {
-                        Toast.makeText(this, "已导入「" + p.name + "」，共 "
-                                + p.entries.size() + " 首（匹配状态进详情页查看）",
-                                Toast.LENGTH_LONG).show();
-                        reloadPlaylists();
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
+                }
+                if (uris.isEmpty()) {
+                    return;
+                }
+                if (uris.size() == 1) {
+                    // 单文件：沿用详细回执（歌单名/曲目数/失败原因）
+                    try {
+                        PlaylistStore.Playlist p = PlaylistStore.importAny(
+                                this, readTextFromUri(uris.get(0)),
+                                queryFileName(uris.get(0)));
+                        if (p == null) {
+                            Toast.makeText(this, "导入失败：不是有效的歌单文件"
+                                    + "（支持 JSON / M3U / M3U8 / TXT / CSV）",
+                                    Toast.LENGTH_LONG).show();
+                        } else if (p.importCount > 1) {
+                            // 批量合集（多选导出的整包）：按导入总数回执
+                            Toast.makeText(this, "已导入 " + p.importCount + " 个歌单",
+                                    Toast.LENGTH_LONG).show();
+                            reloadPlaylists();
+                        } else {
+                            Toast.makeText(this, "已导入「" + p.name + "」，共 "
+                                    + p.entries.size() + " 首（匹配状态进详情页查看）",
+                                    Toast.LENGTH_LONG).show();
+                            reloadPlaylists();
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
                     }
-                } catch (Exception e) {
-                    Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // 多文件：逐个导入（单文件失败不中断后续），汇总回执
+                //（合集文件按展开后的歌单数计入）
+                int imported = 0;
+                int fileOk = 0;
+                int fileFail = 0;
+                for (android.net.Uri uri : uris) {
+                    try {
+                        PlaylistStore.Playlist p = PlaylistStore.importAny(
+                                this, readTextFromUri(uri), queryFileName(uri));
+                        if (p == null) {
+                            fileFail++;
+                        } else {
+                            fileOk++;
+                            imported += Math.max(1, p.importCount);
+                        }
+                    } catch (Exception e) {
+                        fileFail++;
+                    }
+                }
+                if (fileOk > 0) {
+                    StringBuilder msg = new StringBuilder("已导入 ")
+                            .append(imported).append(" 个歌单（来自 ")
+                            .append(fileOk).append(" 个文件）");
+                    if (fileFail > 0) {
+                        msg.append("；").append(fileFail).append(" 个文件无法识别");
+                    }
+                    Toast.makeText(this, msg.toString(), Toast.LENGTH_LONG).show();
+                    reloadPlaylists();
+                } else {
+                    Toast.makeText(this, "导入失败：所选文件均不是有效的歌单文件"
+                            + "（支持 JSON / M3U / M3U8 / TXT / CSV）",
+                            Toast.LENGTH_LONG).show();
                 }
             }
             return;
@@ -1528,11 +1689,70 @@ public class MainActivity extends AppCompatActivity
                     os.write(pendingExportText.getBytes("UTF-8"));
                     os.close();
                     Toast.makeText(this, "导出成功", Toast.LENGTH_SHORT).show();
+                    // 歌单批量导出完成：退出多选态（单歌单导出不受影响）
+                    if (pendingExportBatch) {
+                        exitPlSelectMode();
+                    }
                 } catch (Exception e) {
                     Toast.makeText(this, "写入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
             pendingExportText = null;
+            pendingExportBatch = false;
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PLAYLIST_TREE) {
+            // 每歌单一个文件：选完目标文件夹，逐个建文件写入（DocumentsContract
+            // 直用，不引 documentfile 库）；单个失败不中断，结束汇总回执。
+            // 同名文件由系统 Provider 自动加序号后缀，不覆盖已有文件
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && pendingTreeExport != null && pendingTreeExportFmt != null) {
+                List<PlaylistStore.Playlist> sel = pendingTreeExport;
+                String fmt = pendingTreeExportFmt;
+                String mime = fmtToMime(fmt);
+                int ok = 0;
+                try {
+                    android.net.Uri treeUri = data.getData();
+                    android.net.Uri dirUri = android.provider.DocumentsContract
+                            .buildDocumentUri(treeUri.getAuthority(),
+                                    android.provider.DocumentsContract.getTreeDocumentId(treeUri));
+                    for (PlaylistStore.Playlist p : sel) {
+                        try {
+                            String body = PlaylistStore.exportText(this, p.id, fmt);
+                            if (body == null) {
+                                continue;
+                            }
+                            String name = (p.name == null || p.name.isEmpty() ? "playlist"
+                                    : p.name.replaceAll("[\\\\/:*?\"<>|]", "_"));
+                            android.net.Uri fileUri = android.provider.DocumentsContract
+                                    .createDocument(getContentResolver(), dirUri,
+                                            mime, name + "." + fmt);
+                            if (fileUri == null) {
+                                continue;
+                            }
+                            java.io.OutputStream os = getContentResolver()
+                                    .openOutputStream(fileUri, "wt");
+                            os.write(body.getBytes("UTF-8"));
+                            os.close();
+                            ok++;
+                        } catch (Exception ignored) {
+                            // 单个失败不中断，结束统一回执
+                        }
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+                if (ok > 0) {
+                    String msg = ok == sel.size() ? "已导出 " + ok + " 个文件到所选文件夹"
+                            : "已导出 " + ok + "/" + sel.size() + " 个文件（其余失败）";
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    exitPlSelectMode();
+                } else if (ok == 0) {
+                    Toast.makeText(this, "导出失败：未写入任何文件", Toast.LENGTH_SHORT).show();
+                }
+            }
+            pendingTreeExport = null;
+            pendingTreeExportFmt = null;
             return;
         }
     }
@@ -1628,7 +1848,8 @@ public class MainActivity extends AppCompatActivity
                             coverExecutor.execute(new Runnable() {
                                 @Override
                                 public void run() {
-                                    final Bitmap result = CoverLoader.load(MainActivity.this, loadBean);
+                                    final Bitmap result =
+                                            CoverLoader.load(MainActivity.this, loadBean, 192);
                                     runOnUiThread(new Runnable() {
                                         @Override
                                         public void run() {
@@ -1653,31 +1874,84 @@ public class MainActivity extends AppCompatActivity
             java.text.SimpleDateFormat f =
                     new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA);
             h.sub.setText(p.entries.size() + " 首 · " + f.format(new java.util.Date(p.createdAt)));
-            h.itemView.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openPlaylistDetail(p.id);
+            // 交互区分两态：多选=点行切换勾选圈（三点/心动隐藏）；常态=进详情+长按进多选
+            if (plSelectMode) {
+                boolean sel = plSelectedIds.contains(p.id);
+                h.check.setVisibility(View.VISIBLE);
+                android.graphics.drawable.GradientDrawable cbBg =
+                        new android.graphics.drawable.GradientDrawable();
+                cbBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                if (sel) {
+                    cbBg.setColor(getColor(R.color.neteas_red));
+                    h.check.setImageResource(R.drawable.ic_check_white);
+                } else {
+                    cbBg.setColor(0x00000000);
+                    cbBg.setStroke(Math.max(1, (int) (1.2f * getResources()
+                            .getDisplayMetrics().density)), getColor(R.color.grey_light));
+                    h.check.setImageResource(android.R.color.transparent);
                 }
-            });
-            h.more.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showPlaylistItemMenu(h.more, p);
-                }
-            });
-            // 心动（仅默认歌单）：随机播放喜欢的音乐；图标态随心动模式
-            // （激活=红 EC4141，未激活=灰 B4B4B4，尺寸 28dp）
-            h.heartbeat.setVisibility(isFav ? View.VISIBLE : View.GONE);
-            if (isFav) {
-                updateHeartbeatIcon(h.heartbeat);
-                h.heartbeat.setOnClickListener(new View.OnClickListener() {
+                h.check.setBackground(cbBg);
+                h.more.setVisibility(View.GONE);
+                h.heartbeat.setVisibility(View.GONE);
+                h.itemView.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        shufflePlayFavorite(p);
+                        if (plSelectedIds.contains(p.id)) {
+                            plSelectedIds.remove(p.id);
+                        } else {
+                            plSelectedIds.add(p.id);
+                        }
+                        if (playlistAdapter != null) {
+                            playlistAdapter.notifyDataSetChanged();
+                        }
+                        updatePlSelectCount();
+                    }
+                });
+                h.itemView.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        return true; // 多选态长按无操作
                     }
                 });
             } else {
-                h.heartbeat.setOnClickListener(null);
+                h.check.setVisibility(View.GONE);
+                h.itemView.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openPlaylistDetail(p.id);
+                    }
+                });
+                // 长按进入歌单多选（批量导出）
+                h.itemView.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        enterPlSelectMode(p.id);
+                        return true;
+                    }
+                });
+                h.more.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showPlaylistItemMenu(h.more, p);
+                    }
+                });
+                // 复用修复：多选态曾把三点 GONE，屏幕内复用 holder 重绑时
+                // 必须显式恢复（仅绑监听不恢复显隐，退出多选后三点不回来）
+                h.more.setVisibility(View.VISIBLE);
+                // 心动（仅默认歌单）：随机播放喜欢的音乐；图标态随心动模式
+                // （激活=红 EC4141，未激活=灰 B4B4B4，尺寸 28dp）
+                h.heartbeat.setVisibility(isFav ? View.VISIBLE : View.GONE);
+                if (isFav) {
+                    updateHeartbeatIcon(h.heartbeat);
+                    h.heartbeat.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            shufflePlayFavorite(p);
+                        }
+                    });
+                } else {
+                    h.heartbeat.setOnClickListener(null);
+                }
             }
         }
 
@@ -1693,6 +1967,7 @@ public class MainActivity extends AppCompatActivity
         ImageView icon; // 默认歌单主红心层（item_playlist_icon，favorite 时显示）
         ImageView iconBadge; // 方案A：右下角小白心角标（item_playlist_icon_badge）
         ImageView heartbeat; // 心动按钮（仅 favorite：随机播放喜欢的音乐）
+        ImageView check; // 多选勾选圈（item_playlist_check，盖封面右上角）
         com.google.android.material.imageview.ShapeableImageView cover;
 
         PlaylistVH(View v) {
@@ -1705,6 +1980,7 @@ public class MainActivity extends AppCompatActivity
             icon = v.findViewById(R.id.item_playlist_icon);
             iconBadge = v.findViewById(R.id.item_playlist_icon_badge);
             heartbeat = v.findViewById(R.id.item_playlist_heartbeat);
+            check = v.findViewById(R.id.item_playlist_check);
         }
     }
 
@@ -1712,6 +1988,136 @@ public class MainActivity extends AppCompatActivity
     private void openPlaylistDetail(String playlistId) {
         startActivity(new Intent(this, PlaylistDetailActivity.class)
                 .putExtra(PlaylistDetailActivity.EXTRA_ID, playlistId));
+    }
+
+    // ==================== 歌单多选（长按进入，批量导出） ====================
+
+    /** 进入多选：标题栏切多选态，勾选长按行（选中集存歌单 id，重读列表不错位） */
+    private void enterPlSelectMode(String firstId) {
+        if (plSelectMode) {
+            return;
+        }
+        plSelectMode = true;
+        plSelectedIds.clear();
+        plSelectedIds.add(firstId);
+        findViewById(R.id.pl_title_normal).setVisibility(View.GONE);
+        findViewById(R.id.pl_title_select).setVisibility(View.VISIBLE);
+        if (playlistAdapter != null) {
+            playlistAdapter.notifyDataSetChanged();
+        }
+        updatePlSelectCount();
+    }
+
+    /** 退出多选（恢复常态标题栏；返回键/取消/切主页/导出完成都走这） */
+    private void exitPlSelectMode() {
+        if (!plSelectMode) {
+            return;
+        }
+        plSelectMode = false;
+        plSelectedIds.clear();
+        findViewById(R.id.pl_title_select).setVisibility(View.GONE);
+        findViewById(R.id.pl_title_normal).setVisibility(View.VISIBLE);
+        if (playlistAdapter != null) {
+            playlistAdapter.notifyDataSetChanged();
+        }
+    }
+
+    /** 多选计数与全选按钮文案（已全选变“全不选”） */
+    private void updatePlSelectCount() {
+        if (plSelectCountTv != null) {
+            int total = playlists == null ? 0 : playlists.size();
+            plSelectCountTv.setText("已选 " + plSelectedIds.size() + " 个");
+            if (plSelectAllBtn != null) {
+                plSelectAllBtn.setText(plSelectedIds.size() >= total ? "全不选" : "全选");
+            }
+        }
+    }
+
+    /** 批量导出：两种方式二选——合集单文件（JSON 整包，可整包导回）/
+     *  每个歌单一个文件（先选格式，再选目标文件夹逐个写入，分发/入他 App） */
+    private void exportSelectedPlaylists() {
+        if (!plSelectMode || playlists == null) {
+            return;
+        }
+        if (plSelectedIds.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌单", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<PlaylistStore.Playlist> sel = new java.util.ArrayList<>();
+        for (PlaylistStore.Playlist p : playlists) {
+            if (plSelectedIds.contains(p.id)) {
+                sel.add(p);
+            }
+        }
+        if (sel.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌单", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("导出 " + sel.size() + " 个歌单为")
+                .setItems(new String[]{"合集单文件（JSON 整包，可整包导回）",
+                                "每个歌单一个文件（可选格式，适合分发）"},
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                if (which == 0) {
+                                    exportBatchAsOne(sel);
+                                } else {
+                                    chooseFormatThenExportEach(sel);
+                                }
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
+    /** 方式一：合集单文件——全部选中歌单打包为一个 JSON（自家批量格式），
+     *  SAF 另存（文件名可改）；写入成功后退出多选（onActivityResult 处理） */
+    private void exportBatchAsOne(List<PlaylistStore.Playlist> sel) {
+        String body = PlaylistStore.exportJsonBatch(sel);
+        if (body == null) {
+            Toast.makeText(this, "导出失败", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("application/json");
+        it.putExtra(Intent.EXTRA_TITLE, "歌单合集.json");
+        pendingExportText = body;
+        pendingExportBatch = true;
+        startActivityForResult(it, REQ_EXPORT_PLAYLIST);
+    }
+
+    /** 方式二：每个歌单一个文件——先选格式（同单歌单导出的五种），
+     *  再 SAF 选目标文件夹（选一次，逐个建文件写入，不连弹另存框） */
+    private void chooseFormatThenExportEach(final List<PlaylistStore.Playlist> sel) {
+        final String[] fmts = {PlaylistStore.FMT_JSON, PlaylistStore.FMT_M3U8,
+                PlaylistStore.FMT_M3U, PlaylistStore.FMT_TXT, PlaylistStore.FMT_CSV};
+        final String[] labels = {"JSON（备份，全信息）", "M3U8（通用播放器）",
+                "M3U（通用播放器）", "TXT（纯文本分享）", "CSV（表格）"};
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("每个歌单一个文件，格式")
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        pendingTreeExport = sel;
+                        pendingTreeExportFmt = fmts[which];
+                        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        startActivityForResult(it, REQ_EXPORT_PLAYLIST_TREE);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
+    /** 导出格式 → MIME（单歌单另存/目录批量写共用） */
+    private static String fmtToMime(String fmt) {
+        return PlaylistStore.FMT_JSON.equals(fmt) ? "application/json"
+                : PlaylistStore.FMT_CSV.equals(fmt) ? "text/csv"
+                : PlaylistStore.FMT_TXT.equals(fmt) ? "text/plain"
+                : "audio/x-mpegurl"; // m3u/m3u8
     }
 
     /** 歌单行三点菜单：重命名 / 导出 / 删除（默认歌单不可改不可删，只留导出）。
@@ -1799,17 +2205,14 @@ public class MainActivity extends AppCompatActivity
             Toast.makeText(this, "导出失败", Toast.LENGTH_SHORT).show();
             return;
         }
-        String mime = PlaylistStore.FMT_JSON.equals(fmt) ? "application/json"
-                : PlaylistStore.FMT_CSV.equals(fmt) ? "text/csv"
-                : PlaylistStore.FMT_TXT.equals(fmt) ? "text/plain"
-                : "audio/x-mpegurl"; // m3u/m3u8
         Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType(mime);
+        it.setType(fmtToMime(fmt));
         it.putExtra(Intent.EXTRA_TITLE,
                 (p.name == null || p.name.isEmpty() ? "playlist"
                         : p.name.replaceAll("[\\\\/:*?\"<>|]", "_")) + "." + fmt);
         pendingExportText = body;
+        pendingExportBatch = false;
         startActivityForResult(it, REQ_EXPORT_PLAYLIST);
     }
 

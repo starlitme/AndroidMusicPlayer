@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Material Symbols · playlist-add「新建播放列表」（开源，Apache 2.0）
+     pathData 为官方原始数据（400 weight 常规体），经 Iconify API 收录分发获取：
+     https://api.iconify.design/material-symbols/playlist-add.svg
+     fill 原为 currentColor，默认给 #FFFFFFFF，跟主题用 tint 实现 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,16v-2h7v2zM3,12v-2h11v2zM3,8V6h11v2zM16,20v-4h-4v-2h4v-4h2v4h4v2h-4v4z"/>
+</vector>

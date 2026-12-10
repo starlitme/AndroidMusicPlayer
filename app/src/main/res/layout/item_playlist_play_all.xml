@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 歌单详情页卡片首行：播放全部（无排序键，组内版差异项）。卡片满宽贴屏幕边，
-     上两角圆 12dp+后续歌曲段平接；文字色随日夜双态（menu_text），
-     红渐变圆键保持官方样式（三件套+白三角 6.5dp padding） -->
+<!-- 歌单详情页卡片首行：播放全部 + 排序（组内页同款，两者唯一差异项归零）。
+      卡片满宽贴屏幕边，上两角圆 12dp+后续歌曲段平接；文字色随日夜双态
+      （menu_text/grey_light），红渐变圆键保持官方样式（三件套+白三角 6.5dp padding） -->
 <LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="match_parent"
@@ -52,4 +52,17 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_weight="1"/>
+
+    <!-- 排序键（组内页同款样式）：13sp 灰字，文案由 Java 同步 -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:text="排序：默认"
+            android:textSize="13sp"
+            android:textColor="@color/grey_light"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:id="@+id/ppa_sort"/>
 </LinearLayout>

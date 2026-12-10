@@ -243,9 +243,20 @@ public class MusicService extends Service {
 
     private final LocalBinder binder = new LocalBinder();
 
+    /** 服务存活标志（onCreate 置位、onDestroy 复位）：同进程绑定在服务被
+     *  单独停掉时收不到 onServiceDisconnected，前台页用它自检旧 binder
+     *  是否已失效（挂后台被系统杀后再回来，页面还在但服务死了的场景） */
+    private volatile boolean serviceAlive = false;
+
+    /** 给绑定方的前台健康自检用：onResume 检测死实例后断开重绑拉新 */
+    public boolean isServiceAlive() {
+        return serviceAlive;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceAlive = true;
         player = new MediaPlayer();
         // 一首播完按模式接续（单曲重播/顺序末尾停/其他走 next）
         player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -468,7 +479,7 @@ public class MusicService extends Service {
                 && intent.getAction() != null) {
             startForegroundOnce();
         }
-        // 通知栏按钮通过 PendingIntent 以 action 形式发回本服务
+        // 前台安全网之后的动作分发（通知栏按钮以 action 形式发回本服务）
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
             if (ACTION_PLAY_PAUSE.equals(action)) {
@@ -488,7 +499,10 @@ public class MusicService extends Service {
                 rescan();
             }
         }
-        return START_NOT_STICKY;
+        // START_STICKY：进程/服务被系统回收（挂后台省电杀）后自动重启；
+        // 重启后 intent 为 null，上方分发判空安全，不会自动续播（前台点播再恢复）。
+        // 旧 START_NOT_STICKY 被杀即彻底死亡，只能靠页面重进重建（服务掉的根源之一）
+        return START_STICKY;
     }
 
     @Override
@@ -1578,7 +1592,8 @@ public class MusicService extends Service {
                         BitmapFactory.Options o = new BitmapFactory.Options();
                         o.inJustDecodeBounds = true;
                         BitmapFactory.decodeByteArray(data, 0, data.length, o);
-                        o.inSampleSize = computeInSampleSize(o.outWidth, o.outHeight, 1024);
+                        o.inSampleSize = CoverLoader.computeInSampleSize(
+                                o.outWidth, o.outHeight, 1024);
                         o.inJustDecodeBounds = false;
                         bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
                     }
@@ -1615,15 +1630,6 @@ public class MusicService extends Service {
                 });
             }
         });
-    }
-
-    /** 计算降采样倍数：结果不小于目标边长的 1/2（1024 目标下只有 ≥2048px 的大图才降） */
-    private static int computeInSampleSize(int w, int h, int target) {
-        int sample = 1;
-        while (w / (sample * 2) >= target && h / (sample * 2) >= target) {
-            sample *= 2;
-        }
-        return sample;
     }
 
     public LocalMusicBean getCurrentTrack() {
@@ -1811,6 +1817,7 @@ public class MusicService extends Service {
 
     @Override
     public void onDestroy() {
+        serviceAlive = false;
         mainHandler.removeCallbacks(sessionRefresh);
         mainHandler.removeCallbacks(lrcRefresh);
         lrcExecutor.shutdown();

@@ -3,7 +3,7 @@
 本地离线播放，原生 View 体系（Java），深浅色主题，红色主题色。
 
 ```
-minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.0.5 (versionCode 5)
+minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.0.6 (versionCode 6)
 ```
 
 ## 功能一览

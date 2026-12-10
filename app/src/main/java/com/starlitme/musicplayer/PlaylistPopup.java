@@ -223,6 +223,10 @@ public class PlaylistPopup {
         popup[0].setBackgroundDrawable(new GradientDrawable());
         popup[0].setOutsideTouchable(true);
         popup[0].setTouchable(true);
+        // 蒙版盖住状态栏：PopupWindow 默认布局受显示内容区约束（状态栏下方起），
+        // 全屏蒙版顶部会露出一段原页面背景很突兀；关闭裁剪（窗口加
+        // FLAG_LAYOUT_NO_LIMITS）让 MATCH_PARENT 真正从状态栏顶铺到屏底
+        popup[0].setClippingEnabled(false);
         popup[0].showAtLocation(host.getWindow().getDecorView(), Gravity.BOTTOM, 0, 0);
         // 定位：当前曲与上次关闭时一致 → 恢复上次浏览位置（会话内记忆，
         // 不跨重启）；变了 → 跟随新当前曲（其上方 3 行起，网易云同款）；

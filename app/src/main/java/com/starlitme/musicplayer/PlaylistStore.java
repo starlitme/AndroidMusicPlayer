@@ -76,6 +76,9 @@ public final class PlaylistStore {
          *  null=未设置，显示顺序=自定义封面 > 首曲封面 > 色块） */
         public String cover;
         public List<Entry> entries = new ArrayList<>();
+        /** 导入回执计数（transient 不落盘）：批量合集一次导入的歌单总数，
+         *  UI toast 区分单/批展示用 */
+        public transient int importCount;
     }
 
     // ==================== 读写 ====================
@@ -302,26 +305,57 @@ public final class PlaylistStore {
             return null;
         }
         try {
+            return playlistToJson(p).toString(2);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 歌单 → JSON 对象（自家单歌单导出结构；批量合集复用同构） */
+    private static JSONObject playlistToJson(Playlist p) throws org.json.JSONException {
+        JSONObject root = new JSONObject();
+        root.put("format", "musicplayer-playlist");
+        root.put("version", 1);
+        root.put("name", p.name);
+        root.put("createdAt", p.createdAt);
+        root.put("color", String.valueOf(p.color));
+        if (p.cover != null) {
+            root.put("cover", p.cover);
+        }
+        JSONArray es = new JSONArray();
+        for (Entry e : p.entries) {
+            JSONObject eo = new JSONObject();
+            eo.put("song", e.song);
+            eo.put("singer", e.singer);
+            eo.put("album", e.album);
+            eo.put("duration", e.duration);
+            eo.put("key", e.stableKey);
+            es.put(eo);
+        }
+        root.put("entries", es);
+        return root;
+    }
+
+    // ==================== 批量导出导入（多选歌单合集） ====================
+
+    /** 自家批量合集容器的 format 标记（区别于单歌单 musicplayer-playlist） */
+    public static final String FMT_BATCH = "musicplayer-playlists";
+
+    /** 多选歌单批量导出：全部选中歌单打包为一个 JSON 合集（自家批量格式，
+     *  单文件一次存下；可整包导回——importAny 自动识别逐个建副本） */
+    public static String exportJsonBatch(List<Playlist> list) {
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        try {
             JSONObject root = new JSONObject();
-            root.put("format", "musicplayer-playlist");
+            root.put("format", FMT_BATCH);
             root.put("version", 1);
-            root.put("name", p.name);
-            root.put("createdAt", p.createdAt);
-            root.put("color", String.valueOf(p.color));
-            if (p.cover != null) {
-                root.put("cover", p.cover);
+            JSONArray ps = new JSONArray();
+            for (Playlist p : list) {
+                ps.put(playlistToJson(p));
             }
-            JSONArray es = new JSONArray();
-            for (Entry e : p.entries) {
-                JSONObject eo = new JSONObject();
-                eo.put("song", e.song);
-                eo.put("singer", e.singer);
-                eo.put("album", e.album);
-                eo.put("duration", e.duration);
-                eo.put("key", e.stableKey);
-                es.put(eo);
-            }
-            root.put("entries", es);
+            root.put("playlists", ps);
             return root.toString(2);
         } catch (Throwable t) {
             return null;
@@ -331,15 +365,77 @@ public final class PlaylistStore {
     /** 从 JSON 串导入歌单（新建副本，id 重新生成防冲突），返回歌单或 null */
     public static Playlist importJson(Context c, String json) {
         try {
+            Playlist p = playlistFromJson(new JSONObject(json));
+            if (p == null) {
+                return null;
+            }
+            p.name = uniqueName(c, p.name);
+            List<Playlist> all = loadAll(c);
+            all.add(0, p);
+            saveAll(c, all);
+            return p;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 批量导入（自家合集格式）：逐个歌单新建副本（id 重生成、同名加后缀），
+     *  一次落盘；返回首个歌单，importCount=本次导入总数（回执展示用） */
+    public static Playlist importJsonBatch(Context c, String json) {
+        try {
             JSONObject root = new JSONObject(json);
+            if (!FMT_BATCH.equals(root.optString("format"))) {
+                return null;
+            }
+            JSONArray ps = root.optJSONArray("playlists");
+            if (ps == null || ps.length() == 0) {
+                return null;
+            }
+            List<Playlist> all = loadAll(c);
+            java.util.Set<String> names = new java.util.HashSet<>();
+            for (Playlist p : all) {
+                names.add(p.name);
+            }
+            // 按文件内顺序收集后整批插到头部（逐个 add(0) 会把首个歌单倒到最后）
+            List<Playlist> imported = new ArrayList<>();
+            Playlist first = null;
+            int count = 0;
+            for (int i = 0; i < ps.length(); i++) {
+                Playlist p = playlistFromJson(ps.getJSONObject(i));
+                if (p == null) {
+                    continue;
+                }
+                p.name = uniqueName(names, p.name);
+                names.add(p.name);
+                imported.add(p);
+                if (first == null) {
+                    first = p;
+                }
+                count++;
+            }
+            if (first == null) {
+                return null;
+            }
+            all.addAll(0, imported);
+            saveAll(c, all);
+            first.importCount = count;
+            return first;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** JSON 对象 → 歌单（id 重生成、字段宽表解析；不落盘不查重），
+     *  非自家单歌单格式返回 null（单/批导出共用） */
+    static Playlist playlistFromJson(JSONObject root) {
+        try {
             if (!"musicplayer-playlist".equals(root.optString("format"))) {
                 return null;
             }
             Playlist p = new Playlist();
             p.id = UUID.randomUUID().toString();
-            String base = root.optString("name", "导入歌单");
-            p.name = uniqueName(c, base);
-            p.createdAt = System.currentTimeMillis();
+            p.name = root.optString("name", "导入歌单");
+            p.createdAt = root.optLong("createdAt", System.currentTimeMillis());
             try {
                 p.color = Integer.parseInt(root.optString("color",
                         String.valueOf(0xFF5C8AE6)));
@@ -363,9 +459,6 @@ public final class PlaylistStore {
                     }
                 }
             }
-            List<Playlist> all = loadAll(c);
-            all.add(0, p);
-            saveAll(c, all);
             return p;
         } catch (Throwable t) {
             return null;
@@ -379,6 +472,11 @@ public final class PlaylistStore {
         for (Playlist p : all) {
             names.add(p.name);
         }
+        return uniqueName(names, base);
+    }
+
+    /** 名字集上的后缀唯一化（批量导入在同一内存名集上逐个判重，不重复读盘） */
+    private static String uniqueName(java.util.Set<String> names, String base) {
         if (!names.contains(base)) {
             return base;
         }
@@ -506,16 +604,19 @@ public final class PlaylistStore {
         if (t.isEmpty()) {
             return null;
         }
-        // JSON 族（{ 或 [ 开头）：先自家格式（无损路径），再外来 App 导出格式
-        // 宽松嗅探；都不成即失败——不落到文本解析（防 JSON 字符串里的
-        // 『1. x - y』误判成条目）
+        // JSON 族（{ 或 [ 开头）：先自家单歌单格式，再自家批量合集（多选
+        // 歌单导出的整包），再外来 App 导出格式——宽松嗅探；都不成即失败，
+        // 不落到文本解析（防 JSON 字符串里的『1. x - y』误判成条目）
         if (t.startsWith("{") || t.startsWith("[")) {
             Playlist p = importJson(c, text);
             if (p != null) {
                 return p;
             }
-            p = importForeignJson(c, text, fileName);
-            return p;
+            p = importJsonBatch(c, text);
+            if (p != null) {
+                return p;
+            }
+            return importForeignJson(c, text, fileName);
         }
         List<Entry> parsed = null;
         if (t.contains("#EXTM3U") || t.contains("#EXTINF")) {
@@ -874,19 +975,39 @@ public final class PlaylistStore {
         return out;
     }
 
-    /** TXT 解析：『序号. 歌名 - 歌手』逐行（本 App 导出格式；兼容同类手写清单，
-     *  歌词正则不套用——只认带序号开头的行，首行『歌单名（N 首）』自然跳过） */
-    private static List<Entry> parsePlainList(String text) {
+    /** TXT 解析（本 App 导出格式与手写清单兼容）：『序号. 歌名 - 歌手』逐行，
+     *  序号前缀可省略（『歌名 - 歌手』直接开头），『 - 歌手』也可省略
+     *  （纯歌名行整行当歌名、歌手留空，详情页按歌名兜底匹配）；
+     *  歌单名行『xxx（N 首）』全/半角括号都显式跳过，不误收为条目。
+     *  歌词正则不套用（同形文本按行收，宽松度与 CSV 对齐） */
+    static List<Entry> parsePlainList(String text) {
         List<Entry> out = new ArrayList<>();
         String[] lines = text.split("\r?\n");
-        java.util.regex.Pattern pat = java.util.regex.Pattern.compile(
-                "^\\d+[.、]\\s*(.+?)\\s+-\\s+(.+)$");
+        // 歌单名行（『xxx（N 首）』）
+        java.util.regex.Pattern titlePat = java.util.regex.Pattern.compile(
+                "[（(]\\s*\\d+\\s*首\\s*[)）]\\s*$");
+        // 序号前缀（可省略）：『01.』『1、』『3)』『12）』
+        java.util.regex.Pattern numPat = java.util.regex.Pattern.compile(
+                "^\\d+\\s*[.、)）]\\s*");
         for (String raw : lines) {
-            java.util.regex.Matcher m = pat.matcher(raw.trim());
-            if (m.matches()) {
-                Entry e = new Entry();
-                e.song = m.group(1).trim();
-                e.singer = m.group(2).trim();
+            String line = raw.trim();
+            if (line.isEmpty() || titlePat.matcher(line).find()) {
+                continue;
+            }
+            String body = numPat.matcher(line).replaceFirst("").trim();
+            if (body.isEmpty()) {
+                continue;
+            }
+            Entry e = new Entry();
+            int sep = body.indexOf(" - ");
+            if (sep > 0 && sep + 3 < body.length()) {
+                e.song = body.substring(0, sep).trim();
+                e.singer = body.substring(sep + 3).trim();
+            } else {
+                e.song = body; // 纯歌名行：歌手留空
+                e.singer = "";
+            }
+            if (!e.song.isEmpty()) {
                 out.add(e);
             }
         }

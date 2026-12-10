@@ -226,7 +226,9 @@ public class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.GroupViewHol
                         }
                         byte[] data = mmr.getEmbeddedPicture();
                         if (data != null) {
-                            bmp = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                            // 分组头像仅 48dp：降采样到 192px 解码（原全尺寸一张
+                            // 可达数十 MB，滚动浏览分组时内存瞬时峰值的主源）
+                            bmp = CoverLoader.decodeScaled(data, 192);
                         }
                     } catch (Exception ignored) {
                     } finally {
