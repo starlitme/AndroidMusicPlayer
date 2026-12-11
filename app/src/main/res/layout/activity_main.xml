@@ -88,7 +88,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="36dp"
                             android:layout_gravity="center_vertical"
-                            android:layout_marginRight="64dp"
+                            android:layout_marginRight="50dp"
                             android:id="@+id/local_music_search_et"
                             android:background="@drawable/search_box_bg"
                             android:paddingLeft="14dp"
@@ -99,20 +99,23 @@
                             android:textColorHint="@color/grey_light"
                             android:hint="搜索歌曲 / 歌手 / 专辑"/>
 
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
+                    <!-- 搜索取消：X 叉（与多选工具条取消同款 Material Symbols close）；
+                         图标 40dp 靠右，搜索框让出 50dp（富余 10dp 间隙） -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="center_vertical|end"
-                            android:gravity="center"
-                            android:id="@+id/local_music_search_cancel"
-                            android:text="取消"
-                            android:textSize="15sp"
-                            android:textColor="@color/white"
-                            android:paddingLeft="12dp"/>
+                            android:padding="4.5dp"
+                            android:src="@drawable/ic_ms_close"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
+                            android:id="@+id/local_music_search_cancel"/>
                 </FrameLayout>
 
-                <!-- 多选态（默认隐藏；长按单曲列表进入）：
-                     已选 N 首 | 全选 | 加入歌单 | 取消 -->
+                <!-- 多选态（默认隐藏；长按曲目进入）：左勾选框（全选/全不选，
+                     与列表行勾选框同款视觉，Java 画态）| 已选 N 首（居中） |
+                     加入歌单（官方收藏到歌单图标）| 取消 -->
                 <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
@@ -121,11 +124,28 @@
                         android:visibility="gone"
                         android:id="@+id/local_music_title_select">
 
+                    <!-- 全选勾选框：20dp 图标居 44dp 触摸区，左 padding 16dp
+                         与列表行勾选框大致对齐；态由 Java 绘制 -->
+                    <FrameLayout
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="?attr/selectableItemBackgroundBorderless">
+
+                        <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:scaleType="centerInside"
+                                android:id="@+id/local_music_select_all"/>
+                    </FrameLayout>
+
                     <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
                             android:text="已选 0 首"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold"
                             android:textColor="@color/white"
                             android:id="@+id/local_music_select_count"/>
@@ -134,41 +154,29 @@
                             android:layout_width="0dp"
                             android:layout_height="0dp"
                             android:layout_weight="1"/>
-
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="全选"
-                            android:textSize="15sp"
-                            android:textColor="@color/white"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:background="?attr/selectableItemBackground"
-                            android:id="@+id/local_music_select_all"/>
-
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="加入歌单"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/neteas_red"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:background="?attr/selectableItemBackground"
+                    
+                    <!-- 加入歌单：官方收藏到歌单图标（默认跟随色，非强调红） -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_wyy_collect_playlist"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
                             android:id="@+id/local_music_select_add"/>
 
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="取消"
-                            android:textSize="15sp"
-                            android:textColor="@color/white"
-                            android:paddingLeft="12dp"
-                            android:background="?attr/selectableItemBackground"
+                    <!-- 取消：开源图标 Material Symbols close（X 叉，Apache 2.0）；
+                         padding 4.5dp：X 叉 bbox 14/24 小于圆环 20/24，收窄
+                         padding 保视觉直径 ~18dp 与其他动作图标一致 -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="4.5dp"
+                            android:src="@drawable/ic_ms_close"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
                             android:id="@+id/local_music_select_cancel"/>
                 </LinearLayout>
             </LinearLayout>
@@ -416,35 +424,34 @@
                             android:textStyle="bold"
                             android:textColor="@color/white"/>
 
-                    <!-- 导入：开源图标 Material Symbols file-download
-                         （箭头落入托槽，Apache 2.0），与新建同为 Material Symbols
-                         400 规范；padding 2dp：实心块面视觉重量高于 PNG 线条
-                         图标，视觉直径压到 20dp（BBox 对齐 22 时观感偏大） -->
+                    <!-- 导入：开源图标 Pictogrammers MDI import（方框+箭头，
+                         Apache 2.0），方框宽高均衡无超宽问题；padding 4dp：
+                         bbox 20x16/24，视觉宽约 22dp 对齐图标基准 -->
                     <ImageView
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:layout_marginRight="10dp"
                             android:id="@+id/playlist_import"
-                            android:src="@drawable/ic_file_download"
+                            android:src="@drawable/ic_mdi_import"
                             android:tint="@color/back_icon"
-                            android:padding="2dp"
+                            android:padding="4dp"
                             android:contentDescription="@null"/>
 
-                    <!-- 新建：开源图标 Material Symbols playlist-add（歌单+加号，
-                         Apache 2.0）；padding 3.1dp 反推：矢量内容 19/24 viewport，
-                         视觉宽对齐 22dp（PNG 基准），34dp 触摸区不变 -->
+                    <!-- 新建：开源图标 Material Symbols add（加号，Apache 2.0）；
+                         padding 2dp：bbox 14x16/24，视觉高约 20dp（实心笔画
+                         视觉重，压一档） -->
                     <ImageView
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:id="@+id/playlist_create"
-                            android:src="@drawable/ic_playlist_add"
+                            android:src="@drawable/ic_ms_add"
                             android:tint="@color/back_icon"
-                            android:padding="3.1dp"
+                            android:padding="2dp"
                             android:contentDescription="@null"/>
                 </LinearLayout>
 
                 <!-- 多选态（默认隐藏；长按歌单行进入，批量导出）：
-                     已选 N 个 | 全选 | 导出 | 取消 -->
+                     左勾选框（全选/全不选）| 已选 N 个（居中）| 导出（分享箭头图标）| 取消 -->
                 <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
@@ -453,11 +460,26 @@
                         android:visibility="gone"
                         android:id="@+id/pl_title_select">
 
+                    <FrameLayout
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="?attr/selectableItemBackgroundBorderless">
+
+                        <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:scaleType="centerInside"
+                                android:id="@+id/pl_select_all"/>
+                    </FrameLayout>
+
                     <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
                             android:text="已选 0 个"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold"
                             android:textColor="@color/white"
                             android:id="@+id/pl_select_count"/>
@@ -466,41 +488,39 @@
                             android:layout_width="0dp"
                             android:layout_height="0dp"
                             android:layout_weight="1"/>
-
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="全选"
-                            android:textSize="15sp"
-                            android:textColor="@color/white"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:background="?attr/selectableItemBackground"
-                            android:id="@+id/pl_select_all"/>
-
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="导出"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/neteas_red"
-                            android:paddingLeft="12dp"
-                            android:paddingRight="12dp"
-                            android:background="?attr/selectableItemBackground"
+                    
+                    <!-- 导出：官方分享箭头图标（默认跟随色，非强调红） -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_wyy_share"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
                             android:id="@+id/pl_select_export"/>
 
-                    <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:gravity="center"
-                            android:text="取消"
-                            android:textSize="15sp"
-                            android:textColor="@color/white"
-                            android:paddingLeft="12dp"
-                            android:background="?attr/selectableItemBackground"
+                    <!-- 批量删除：官方删除图标（与单个删除菜单同款；
+                         默认歌单不可删，确认时自动跳过） -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_wyy_delete"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
+                            android:id="@+id/pl_select_delete"/>
+
+                    <!-- 取消：开源图标 Material Symbols close（X 叉） -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="4.5dp"
+                            android:src="@drawable/ic_ms_close"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
                             android:id="@+id/pl_select_cancel"/>
                 </LinearLayout>
             </LinearLayout>

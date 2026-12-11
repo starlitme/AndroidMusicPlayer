@@ -32,8 +32,8 @@ public final class PlaylistStore {
     /** 默认歌单「我喜欢的音乐」：固定 id（非 UUID），永远存在且置顶，不可删/不可改名 */
     public static final String FAVORITE_ID = "favorite";
     public static final String FAVORITE_NAME = "我喜欢的音乐";
-    /** 默认歌单兜底色（品牌红；列表头像实际为 UI 层粉白渐变+红心，此色仅存储/导出兜底用） */
-    public static final int FAVORITE_COLOR = 0xFFC20C0C;
+    /** 默认歌单兜底色（品牌红统一亮红 #EC4141；列表头像实际为 UI 层粉白渐变+红心，此色仅存储/导出兜底用） */
+    public static final int FAVORITE_COLOR = 0xFFEC4141;
 
     /** 是否默认歌单（我喜欢的音乐） */
     public static boolean isFavorite(Playlist p) {

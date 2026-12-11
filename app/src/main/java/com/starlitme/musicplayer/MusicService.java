@@ -156,6 +156,22 @@ public class MusicService extends Service {
 
     /** 当前曲目的专辑封面（从歌曲文件内嵌图提取），无则为 null */
     private Bitmap currentCover;
+    /** 通知栏大图专用缩图（~256px，切歌随 currentCover 重建）：通知大图标
+     *  实显约 64dp，旧版直接塞 1024px 原图仅系统侧 parcel 拷贝就 4MB/次
+     *  （切歌/播放态变化都重发）；锁屏清晰度由 MediaSession 的 1024 保证 */
+    private Bitmap smallCover;
+
+    /** 切歌内存回收节拍：新封面全部落定（视图/通知/会话都改挂新图）后
+     *  延迟 1s 请求一次完整 GC——上一首产生的封面等垃圾不等 GC 压力型
+     *  触发（实测堆会顶到 800M 才收，就是持续爬升的机制本源）；
+     *  O+ 位图像素在 native 堆，cleaner 随这次 GC 即时归还。
+     *  removeCallbacks 去重：快速连切 N 首只排最后一次 */
+    private final Runnable trackSwitchGc = new Runnable() {
+        @Override
+        public void run() {
+            System.gc();
+        }
+    };
     /** 无封面占位图（App 图标解码缓存）：Android 13+ 系统媒体通知从
      *  MediaSession metadata 取封面，切歌时若 metadata 不带封面字段，
      *  系统（含 MIUI）会继续显示上一首的封面——必须立刻写入占位图顶掉旧图 */
@@ -1172,6 +1188,7 @@ public class MusicService extends Service {
         // 杜绝部分 ROM 通知缓存沿用上一首大图（无封面歌曲尤其会永久沿用）；
         // 新封面提取完成后再回调补发带图通知
         currentCover = null;
+        smallCover = null;
         startForegroundOnce();
         extractCoverAsync(musicBean);
         updateSessionMetadata();
@@ -1616,7 +1633,20 @@ public class MusicService extends Service {
                         if (current == null || !current.getStableKey().equals(bean.getStableKey())) {
                             return;
                         }
+                        // 上一首缩图待回收（仅服务持有；旧通知在 notify() 内已同步
+                        // parcel 给系统进程，回收后不影响已发的通知）
+                        final Bitmap prevSmall = smallCover;
                         currentCover = result;
+                        // 通知缩图同步重建（无封面置 null 走 App 图标占位）：
+                        // 长边缩到 256px，保持宽高比
+                        if (result != null) {
+                            float r = 256f / Math.max(result.getWidth(), result.getHeight());
+                            smallCover = Bitmap.createScaledBitmap(result,
+                                    Math.max(1, Math.round(result.getWidth() * r)),
+                                    Math.max(1, Math.round(result.getHeight() * r)), true);
+                        } else {
+                            smallCover = null;
+                        }
                         // 封面就绪后同步 MediaSession metadata（锁屏/系统媒体控制从 session 取图），
                         // 再补发带图通知
                         updateSessionMetadata();
@@ -1626,6 +1656,16 @@ public class MusicService extends Service {
                         if (inForeground) {
                             updateNotification();
                         }
+                        // 切歌回收（上首资源：可显式回收的立即回收，其余垃圾
+                        // 通过延迟 GC 请求归还——见 trackSwitchGc 注释）。
+                        // 注：currentCover 不 recycle——可能仍被后台页的
+                        // 迷你栏 ImageView 持有（回页首帧要画），交给 GC
+                        // 是唯一安全路径
+                        if (prevSmall != null && prevSmall != smallCover) {
+                            prevSmall.recycle();
+                        }
+                        mainHandler.removeCallbacks(trackSwitchGc);
+                        mainHandler.postDelayed(trackSwitchGc, 1000);
                     }
                 });
             }
@@ -1760,7 +1800,7 @@ public class MusicService extends Service {
                         .setShowActionsInCompactView(0, 1, 2));
 
         // 大图标同理：无真实封面时用占位图，旧版本系统的通知大图也不会沿用上一首
-        builder.setLargeIcon(getPlaceholderCoverIfNull(currentCover));
+        builder.setLargeIcon(getPlaceholderCoverIfNull(smallCover != null ? smallCover : currentCover));
 
         return builder.build();
     }
@@ -1818,6 +1858,10 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         serviceAlive = false;
+        if (smallCover != null) {
+            smallCover.recycle();
+            smallCover = null;
+        }
         mainHandler.removeCallbacks(sessionRefresh);
         mainHandler.removeCallbacks(lrcRefresh);
         lrcExecutor.shutdown();

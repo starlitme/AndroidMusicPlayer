@@ -98,6 +98,20 @@ public class GroupDetailActivity extends AppCompatActivity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 返回键：多选态优先退出（OnBackPressedCallback；targetSdk 33+ 预测性
+        // 返回下废弃的 onBackPressed 不再回调）
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (adapter != null && adapter.isSelectMode()) {
+                    exitSelectMode();
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
         setContentView(R.layout.activity_group_detail);
 
         final int tab = getIntent().getIntExtra(EXTRA_TAB, 1);
@@ -828,9 +842,30 @@ public class GroupDetailActivity extends AppCompatActivity
     private void updateSelectCount() {
         if (selectCountTv != null && adapter != null) {
             selectCountTv.setText("已选 " + adapter.getSelectedSet().size() + " 首");
-            TextView allBtn = findViewById(R.id.group_select_all);
-            allBtn.setText(adapter.isAllSelected() ? "全不选" : "全选");
+            // 全选勾选框画态（与列表行勾选圈同款视觉）
+            paintSelectAllBox((ImageView) findViewById(R.id.group_select_all),
+                    adapter.isAllSelected());
         }
+    }
+
+    /** 多选工具条全选勾选框画态：全选=红底白勾、未全选（含部分）=灰圈空心 */
+    private void paintSelectAllBox(ImageView iv, boolean allSelected) {
+        if (iv == null) {
+            return;
+        }
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (allSelected) {
+            bg.setColor(getColor(R.color.neteas_red));
+            iv.setImageResource(R.drawable.ic_check_white);
+        } else {
+            bg.setColor(0x00000000);
+            bg.setStroke(Math.max(1, (int) (1.2f * getResources()
+                    .getDisplayMetrics().density)), getColor(R.color.grey_light));
+            iv.setImageResource(android.R.color.transparent);
+        }
+        iv.setBackground(bg);
     }
 
     /** 批量加入：选中曲目（全库索引→bean）走统一弹窗；完成回调退出多选 */
@@ -862,15 +897,6 @@ public class GroupDetailActivity extends AppCompatActivity
 
     private void goBack() {
         finish();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (adapter != null && adapter.isSelectMode()) {
-            exitSelectMode();
-            return;
-        }
-        super.onBackPressed();
     }
 
     // ===== Service 回调（列表变动/播放状态同步） =====

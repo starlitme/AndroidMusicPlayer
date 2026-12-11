@@ -109,6 +109,10 @@ public class NowPlayingActivity extends AppCompatActivity
         updatePageVisibility();
         // 背景随皮肤即时切换：沉浸式=取色纯色，黑胶/QA=取色渐变（无需等新一次取色回调）
         applyBackgroundNow();
+        // 切到沉浸皮肤但背景还没生成（非沉浸期切歌不生成）：立即补一次
+        if (skin == SKIN_IMMERSIVE && immBgBitmap == null && lastCover != null) {
+            generateImmersiveBg(lastCover);
+        }
     }
 
     /** 皮肤循环切换（黑胶 → 方形 → 沉浸 → 黑胶） */
@@ -204,6 +208,8 @@ public class NowPlayingActivity extends AppCompatActivity
         decor.setSystemUiVisibility(decor.getSystemUiVisibility()
                 & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         setContentView(R.layout.activity_now_playing);
+        // 返回键与标题栏返回一致（见 setupBackHandling 注释）
+        setupBackHandling();
         rootLayout = findViewById(R.id.now_playing_root);
         songTv = findViewById(R.id.now_playing_song);
         singerTv = findViewById(R.id.now_playing_singer);
@@ -547,6 +553,21 @@ public class NowPlayingActivity extends AppCompatActivity
         if (bound && musicService != null && !musicService.isServiceAlive()) {
             rebindMusicService();
         }
+        // 沉浸背景回补：后台时（UI_HIDDEN）把 14MB 级全屏雾化图释放了，
+        // 回前台用当前封面重新生成（异步，期间纯色兑底不闪屏）
+        if (skin == SKIN_IMMERSIVE && immBgBitmap == null && lastCover != null) {
+            generateImmersiveBg(lastCover);
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // 退后台即释放沉浸式全屏雾化位图（1264x2800 ARGB ≈ 14MB）；
+        // lastCover 保留作回前台重生成源头，root 背景同步摘引用
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            swapImmBg(null);
+        }
     }
 
     /** 断开旧绑定重新 startService+bind 拉活重建服务（新实例经
@@ -571,6 +592,11 @@ public class NowPlayingActivity extends AppCompatActivity
             }
             unbindService(connection);
             bound = false;
+        }
+        // 雾化图独家持有，随页面销毁直接回收不等 GC
+        if (immBgBitmap != null) {
+            immBgBitmap.recycle();
+            immBgBitmap = null;
         }
         discSpin.cancel();
         progressHandler.removeCallbacks(progressRunnable);
@@ -635,10 +661,15 @@ public class NowPlayingActivity extends AppCompatActivity
         finish();
     }
 
-    /** 系统返回键/手势与标题栏返回键行为一致 */
-    @Override
-    public void onBackPressed() {
-        goBack();
+    /** 系统返回键/手势与标题栏返回键行为一致（OnBackPressedCallback；
+     *  targetSdk 33+ 预测性返回下废弃的 onBackPressed 不再回调） */
+    private void setupBackHandling() {
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                goBack();
+            }
+        });
     }
 
     // ==================== Service 回调 ====================
@@ -985,19 +1016,22 @@ public class NowPlayingActivity extends AppCompatActivity
                     paletteBase = palette.getDarkMutedColor(paletteBase);
                     paletteReady = true;
                     applyBackgroundNow();
-                    // 沉浸式模糊背景异步生成（AMLL 配方：多层叠+大模糊+调色）
-                    generateImmersiveBg(cover);
+                    // 沉浸背景仅在沉浸皮肤下生成（含歌词页）：旧版无条件跑，
+                    // 黑胶/QA 皮肤每次切歌白烧 80MB 级瞬时分配（前台内存
+                    // “每首涨几十 M”的主源）；换肤/回前台由 applySkin/onResume 补
+                    if (skin == SKIN_IMMERSIVE) {
+                        generateImmersiveBg(cover);
+                    }
                 }
             });
         } else {
             lastCover = null;
             paletteReady = false;
-            immBgBitmap = null;
             coverIv.setImageResource(R.drawable.wyy_cover_blank);
             qaCoverIv.setImageResource(R.drawable.wyy_cover_blank);
             immCoverIv.setImageResource(R.drawable.wyy_cover_blank);
-            // 无封面：背景必须回默认色（否则一直停留在上一首的取色，直到重进页面）
-            applyBackgroundNow();
+            // 无封面：背景回默认色并回收旧雾化图（否则停留上一首取色直到重进页）
+            swapImmBg(null);
         }
     }
 
@@ -1014,14 +1048,28 @@ public class NowPlayingActivity extends AppCompatActivity
                     @Override
                     public void run() {
                         if (gen != immBgGeneration || isFinishing()) {
-                            return; // 过期（已切歌/退出）：丢弃
+                            if (bg != null) {
+                                bg.recycle(); // 过期（已切歌/退出）：直接回收不滞留
+                            }
+                            return;
                         }
-                        immBgBitmap = bg;
-                        applyBackgroundNow();
+                        swapImmBg(bg);
                     }
                 });
             }
         });
+    }
+
+    /** 换沉浸背景（切歌回收的关键）：旧图先让位（背景/淡化层都已改指新图）
+     *  再显式回收——否则旧雾化图要等下次 GC 压力才还内存；next 可为 null（纯色兑底）。
+     *  顺序保证：本方法在 UI 线程同步执行，替换与回收间不会插入帧绘制 */
+    private void swapImmBg(Bitmap next) {
+        Bitmap prev = immBgBitmap;
+        immBgBitmap = next;
+        applyBackgroundNow();
+        if (prev != null && prev != next) {
+            prev.recycle();
+        }
     }
 
     /** 按当前皮肤渲染背景与渐变层（封面载入后/换肤后调用）：

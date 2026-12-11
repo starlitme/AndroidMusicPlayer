@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 弹窗选项行：纯加粗文字（导出格式选择等纯列表菜单，
+     比默认 setItems 文字更醒目；文字色随日夜主题） -->
+<TextView
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="24dp"
+        android:paddingRight="24dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textColor="@color/menu_text"
+        android:id="@+id/dialog_item_text"/>

@@ -351,7 +351,7 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
             holder.itemView.setBackgroundResource(bg);
         } else {
             holder.itemView.setBackgroundColor(selectMode && selected.contains(realPosition)
-                    ? 0x14C20C0C : 0x00000000);
+                    ? 0x14EC4141 : 0x00000000);
         }
         // 多选态：序号区换复选图标（选中=红底圆+白勾 ic_check_white，
         // 未选=灰色描边空心圆），行点击=切换选中（不播放）

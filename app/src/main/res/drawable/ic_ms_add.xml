@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Material Symbols · add「新建」加号（开源，Apache 2.0）
+     pathData 为官方原始数据（400 weight 常规体），经 Iconify API 收录分发获取：
+     https://api.iconify.design/material-symbols/add.svg
+     fill 默认 #FFFFFFFF，跟主题用 tint 实现 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11,13H5v-2h6V5h2v6h6v2h-6v6h-2z"/>
+</vector>

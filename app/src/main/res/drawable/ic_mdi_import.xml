@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pictogrammers MDI (Material Design Icons) · import「导入」（开源，Apache 2.0）
+     横向箭头穿入方形框（框约 70% 画布、宽高均衡，无 Material Symbols input 的
+     超宽矩形问题）。pathData 为 MDI 官方原始数据（含相对命令）原样保留，
+     经 Iconify API 收录分发获取：https://api.iconify.design/mdi/import.svg
+     fill 默认 #FFFFFFFF，跟主题用 tint 实现 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="m14,12 l-4,-4 v3 H2 v2 h8 v3 m10,2 V6 a2,2,0,0,0,-2,-2 H6 a2,2,0,0,0,-2,2 v3 h2 V6 h12 v12 H6 v-3 H4 v3 a2,2,0,0,0,2,2 h12 a2,2,0,0,0,2,-2 Z"/>
+</vector>

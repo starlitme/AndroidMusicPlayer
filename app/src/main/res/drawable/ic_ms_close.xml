@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google Material Symbols · playlist-add「新建播放列表」（开源，Apache 2.0）
+<!-- Google Material Symbols · close「取消」X 叉（开源，Apache 2.0）
      pathData 为官方原始数据（400 weight 常规体），经 Iconify API 收录分发获取：
-     https://api.iconify.design/material-symbols/playlist-add.svg
-     fill 原为 currentColor，默认给 #FFFFFFFF，跟主题用 tint 实现 -->
+     https://api.iconify.design/material-symbols/close.svg
+     用于多选工具条「取消」按钮（四处），fill 默认 #FFFFFFFF，跟主题用 tint -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -10,5 +10,5 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M3,16v-2h7v2zM3,12v-2h11v2zM3,8V6h11v2zM16,20v-4h-4v-2h4v-4h2v4h4v2h-4v4z"/>
+        android:pathData="M6.4,19L5,17.6l5.6,-5.6L5,6.4L6.4,5l5.6,5.6L17.6,5L19,6.4L13.4,12l5.6,5.6l-1.4,1.4l-5.6,-5.6z"/>
 </vector>

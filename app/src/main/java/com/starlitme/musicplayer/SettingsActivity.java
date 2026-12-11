@@ -53,6 +53,8 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        // 返回键与标题栏返回一致（见 setupBackHandling 注释）
+        setupBackHandling();
         minDurationEt = findViewById(R.id.settings_et_min_duration);
         findViewById(R.id.settings_iv_back).setOnClickListener(this);
         findViewById(R.id.settings_btn_save).setOnClickListener(this);
@@ -238,7 +240,7 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
     protected void onResume() {
         super.onResume();
         // 从系统授权页/桌面返回时回填：开关状态、配置区收起、滑杆与标签按最新偏好
-        //（桌面拖动悬浮条也会改左右偏移，需同步）
+        //（位置样式只由设置页管，回填兜底外部页面改动）
         SharedPreferences prefs = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
         collapseSbLrcCfg(prefs);
         if (sbLrcSw != null) {
@@ -398,10 +400,15 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         }
     }
 
-    /** 系统返回键/手势与标题栏返回键行为保持一致 */
-    @Override
-    public void onBackPressed() {
-        goBack();
+    /** 系统返回键/手势与标题栏返回键行为保持一致（OnBackPressedCallback；
+     *  targetSdk 33+ 预测性返回下废弃的 onBackPressed 不再回调） */
+    private void setupBackHandling() {
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                goBack();
+            }
+        });
     }
 
     /** 返回：正常栈内有来源页（点进来）用 finish；后台恢复等场景栈底是设置页本身，回主页兜底 */

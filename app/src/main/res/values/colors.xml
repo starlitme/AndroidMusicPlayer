@@ -6,8 +6,8 @@
     <color name="purple_700">#FF3700B3</color>
     <color name="teal_200">#FF03DAC5</color>
     <color name="teal_700">#FF018786</color>
-    <!-- 网易云品牌红 -->
-    <color name="neteas_red">#FFC20C0C</color>
+    <!-- 网易云品牌红（统一亮红，日夜同值 #EC4141，用户指定） -->
+    <color name="neteas_red">#FFEC4141</color>
     <!-- 底栏与卡片背景（日间为白） -->
     <color name="black">#FFFFFFFF</color>
     <!-- 页面背景（日间为白） -->
@@ -39,6 +39,6 @@
     <!-- 组内页歌曲列表卡片底色（日间纯白浮在取色背景上；夜间深色见 values-night，
          比页面底亮一档有悬浮层次） -->
     <color name="group_card_bg">#FFFFFFFF</color>
-    <!-- 卡片多选选中行底色（原 8% 品牌红叠层等效为底色混合，日间白底混红） -->
-    <color name="group_card_bg_sel">#FFF5EBEB</color>
+    <!-- 卡片多选选中行底色（品牌红 EC4141 ~8% 叠白底等效色） -->
+    <color name="group_card_bg_sel">#FFFBF0F0</color>
 </resources>

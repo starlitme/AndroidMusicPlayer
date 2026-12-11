@@ -17,7 +17,6 @@ import android.provider.Settings;
 import android.text.Layout;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
@@ -28,10 +27,11 @@ import android.widget.TextView;
  *   播放中显示当前句（前奏等空句显示♪占位），暂停/停止隐藏悬浮条；
  * - 启动时主动发 ACTION_STATUSBAR_LRC_QUERY 查询当前状态（应答即一条
  *   STATUSBAR_LRC 广播），避免播放中开开关要空窗到下一句歌词变化才显示；
- * - 位置（上下/左右边距/宽度比例）、字号、颜色从 SharedPreferences 读，设置页可调；
+ * - 位置（上下/左右边距/宽度比例）、字号、颜色只能通过设置页配置；
+ *   悬浮条本身不响应任何触摸（早期支持拖动调位，误碰会改配置且系统层
+ *   悬浮窗还会挡状态栏下拉，已按用户要求移除，收口到设置页统一管理）；
  * - 超长句跑马灯：文本超宽才滚动（短句居中静止），超宽句锤定行首向左滚动，换句重滚；
- * - 拖动悬浮条可直接调整左右位置（实时持久化、无任何提示）；
- * - 粗体 + 透明背景 + 文字阴影；设置页「配置」展开或拖动悬浮条时进入预览模式：显示半透明
+ * - 粗体 + 透明背景 + 文字阴影；设置页「配置」展开时进入预览模式：显示半透明
  *   胶囊底，未播放时再挂占位歌词提供位置参考（播放中用真实当前句）；
  * - 无权限（SYSTEM_ALERT_WINDOW）时设置页不会启动本服务。
  *
@@ -58,8 +58,6 @@ public class StatusBarLrcService extends Service {
     private WindowManager windowManager;
     private TextView lrcText;
     private boolean added = false;
-    /** 正在拖动悬浮条（拖动期间临时显示胶囊底便于定位） */
-    private boolean draggingBar = false;
     /** 播放中（最近一次广播的显隐态）：未播放时预览用占位歌词代替 */
     private boolean playingVisible = false;
     /** 预览期间因未播放而挂上的占位歌词 */
@@ -162,41 +160,8 @@ public class StatusBarLrcService extends Service {
         // 首次挂窗即用完整样式参数：否则默认 MATCH_PARENT 造成全屏窗口、文字居中显示，
         // 要点一下/拖动才收缩归位（已修的 bug）
         final WindowManager.LayoutParams lp = styledParams();
-        lrcText.setOnTouchListener(new View.OnTouchListener() {
-            float downX;
-            int downMargin;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downX = e.getRawX();
-                        downMargin = currentMarginX();
-                        draggingBar = true;
-                        applyPreview();
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                    case MotionEvent.ACTION_UP: {
-                        // 拖动换算成相对屏幕中心的水平偏移（CENTER_HORIZONTAL 下
-                        // x 正=右/负=左），钳制 ±半屏宽保证文字始终可见
-                        int delta = (int) ((e.getRawX() - downX) / dp(1));
-                        int halfDp = (int) (getResources().getDisplayMetrics().widthPixels / 2 / dp(1));
-                        int margin = clamp(downMargin + delta, -halfDp, halfDp);
-                        if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                            SharedPreferences p = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
-                            p.edit().putInt(KEY_SB_LRC_MARGIN_X, margin).apply();
-                            applyStyle();
-                        } else {
-                            draggingBar = false;
-                            applyPreview();
-                        }
-                        return true;
-                    }
-                    default:
-                        return false;
-                }
-            }
-        });
+        // 触摸不响应：位置与样式统一由设置页配置（早期支持拖悬浮条调位，
+        // 误碰会改配置——即“没动设置但位置漂移”的根源，已彻底移除）
         windowManager.addView(lrcText, lp);
         added = true;
         scheduleGravityCheck(); // 挂窗后首页走一次超宽检测（含预览占位场景）
@@ -294,13 +259,13 @@ public class StatusBarLrcService extends Service {
         }
     }
 
-    /** 预览模式：设置页「配置」展开或拖动悬浮条时显示半透明胶囊底便于定位；
+    /** 预览模式：设置页「配置」展开时显示半透明胶囊底便于定位；
      *  未播放时额外挂占位歌词（否则没有位置参考），播放中仍用真实当前句 */
     private void applyPreview() {
         if (lrcText == null) {
             return;
         }
-        boolean preview = draggingBar || getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+        boolean preview = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(KEY_SB_LRC_CFG_OPEN, false);
         if (preview && lrcText.getBackground() == null) {
             GradientDrawable bg = new GradientDrawable();
@@ -324,15 +289,6 @@ public class StatusBarLrcService extends Service {
                 lrcText.setVisibility(View.GONE);
             }
         }
-    }
-
-    private int currentMarginX() {
-        return getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
-                .getInt(KEY_SB_LRC_MARGIN_X, DEFAULT_MARGIN_X_DP);
-    }
-
-    private static int clamp(int v, int lo, int hi) {
-        return Math.max(lo, Math.min(hi, v));
     }
 
     private float dp(float v) {

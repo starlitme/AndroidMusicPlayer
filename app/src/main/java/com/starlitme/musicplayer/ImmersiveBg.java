@@ -32,38 +32,66 @@ public final class ImmersiveBg {
     }
 
     /** 生成沉浸式背景位图（宽高为目标区域尺寸）。
-     *  两层封面错位叠 + 大模糊 + AMLL 调色（brightness .6 / contrast .3 / saturate 1.2）*/
+     *  两层封面错位叠 + 大模糊 + AMLL 调色。
+     *  内存关键设计（"切歌每首涨几十 M"的根源修复）：全部中间层在 1/4 小画布
+     *  上进行（本机 1264x2800 屏：原版 s1 层按全屏对角线放大到 3072² ≈38MB、
+     *  s2 ≈24MB、layer/输出/调色副本 14MB×3，单次峰值 ~90MB）；小画布版中间
+     *  峰值 <5MB，最终一次性放大出全屏产物（14MB，不可省）。
+     *  视觉无损：结果本来就要缩到 96px 模糊再放大，小画布精度仍高于成品 3 倍 */
     public static Bitmap create(Context ctx, Bitmap cover, int outW, int outH) {
         if (cover == null || outW <= 0 || outH <= 0) {
             return null;
         }
-        // 第一层：封面等比放大铺满（最长边铺满对角线，AMLL s1 = maxSize*sqrt2）
-        float maxSide = (float) Math.sqrt(outW * outW + outH * outH);
-        float s1Scale = maxSide / Math.min(cover.getWidth(), cover.getHeight());
-        Bitmap s1 = scaleTo(cover, (int) (cover.getWidth() * s1Scale),
-                (int) (cover.getHeight() * s1Scale));
+        // 源图先压到 ≤512：小画布叠层最多放大到 ~1.5 倍，更高分辨率纯属浪费
+        Bitmap src = cover;
+        int maxSrc = Math.max(cover.getWidth(), cover.getHeight());
+        if (maxSrc > 512) {
+            float sr = 512f / maxSrc;
+            src = scaleTo(cover, (int) (cover.getWidth() * sr),
+                    (int) (cover.getHeight() * sr));
+        }
+        // 工作画布 = 输出的 1/4（叠层/模糊/调色都在这个尺寸上算）
+        int cw = Math.max(1, outW / 4);
+        int ch = Math.max(1, outH / 4);
+        // 第一层：封面等比放大铺满小画布对角线（AMLL s1 = maxSize*sqrt2）
+        float maxSide = (float) Math.sqrt(cw * cw + ch * ch);
+        float s1Scale = maxSide / Math.min(src.getWidth(), src.getHeight());
+        Bitmap s1 = scaleTo(src, (int) (src.getWidth() * s1Scale),
+                (int) (src.getHeight() * s1Scale));
         // 第二层：旋转 90°+缩放 0.8，中心错位（AMLL s2 位置 width/2.5）
-        Bitmap s2 = rotateAndScale(cover, 90, 0.8f * s1Scale);
-        Bitmap layer = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+        Bitmap s2 = rotateAndScale(src, 90, 0.8f * s1Scale);
+        Bitmap layer = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(layer);
         Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        c.drawBitmap(s1, (outW - s1.getWidth()) / 2f, (outH - s1.getHeight()) / 2f, p);
-        c.drawBitmap(s2, (outW - s2.getWidth()) / 2.5f,
-                (outH - s2.getHeight()) / 2.5f, p);
-        if (s1 != cover) s1.recycle();
-        if (s2 != cover) s2.recycle();
-        // 大模糊：先缩小再模糊再放大（等效超大半径，AMLL 栈式 5..320 的静态
+        c.drawBitmap(s1, (cw - s1.getWidth()) / 2f, (ch - s1.getHeight()) / 2f, p);
+        c.drawBitmap(s2, (cw - s2.getWidth()) / 2.5f,
+                (ch - s2.getHeight()) / 2.5f, p);
+        // createScaledBitmap 在尺寸恰好相同时返回原实例：防 recycle 掉 src/cover 本体
+        if (s1 != src) {
+            s1.recycle();
+        }
+        if (s2 != src) {
+            s2.recycle();
+        }
+        if (src != cover) {
+            src.recycle();
+        }
+        // 大模糊：缩到 96px 再模糊（等效超大半径，AMLL 栈式 5..320 的静态
         // 近似；半径 40 扫得更宽、2 轮保形状——范围大而程度轻一档）
         int small = 96;
         Bitmap shrink = Bitmap.createScaledBitmap(layer, small,
-                Math.max(1, (int) (small * (outH / (float) outW))), true);
-        Bitmap blurred = blur(ctx, shrink, 40f);
-        Bitmap out = Bitmap.createScaledBitmap(blurred, outW, outH, true);
-        if (blurred != shrink) blurred.recycle();
-        shrink.recycle();
+                Math.max(1, (int) (small * (ch / (float) cw))), true);
         layer.recycle();
-        // AMLL 调色：饱和 1.2 → 亮度 0.6 → 对比 0.3（顺序同 AMLL rebuildFilters）
-        out = adjust(out);
+        Bitmap blurred = blur(ctx, shrink, 40f);
+        if (blurred != shrink) {
+            shrink.recycle();
+        }
+        // AMLL 调色在 96px 小图上做（饱和 1.25 → 亮度 0.72 → 对比 0.55，
+        // 逐像素同数学；小图算完再放大，比原版在全屏图上调色省两次 14MB 拷贝）
+        Bitmap tuned = adjust(blurred);
+        // 一次性放大出全屏产物（唯一的 14MB 级分配）
+        Bitmap out = Bitmap.createScaledBitmap(tuned, outW, outH, true);
+        tuned.recycle();
         return out;
     }
 

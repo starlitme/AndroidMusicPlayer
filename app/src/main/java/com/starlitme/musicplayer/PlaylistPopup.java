@@ -26,13 +26,6 @@ import java.util.List;
  */
 public class PlaylistPopup {
 
-    /** 会话级浏览位置记忆：上次关闭时的（首行位置，当时正在播的队列序）。
-     *  重开时：当前曲没变 → 恢复上次浏览位置（接着看，不打断现场）；
-     *  当前曲变了（自动切到下一首/面板里点了别的歌）→ 跟随新当前曲定位。
-     *  静态字段=仅会话内有效，进程重启自然清零（重开回到跟随当前曲） */
-    private static int lastFirstVisible = -1;
-    private static int lastAnchorIndex = -2;
-
     /** 面板配色模式：跟随系统主题（主页/组内/歌单详情用） */
     public static final int THEME_FOLLOW_SYSTEM = 0;
     /** 面板配色模式：强制深色（播放页用——页面本身是封面取色暗背景沉浸风，
@@ -228,13 +221,14 @@ public class PlaylistPopup {
         // FLAG_LAYOUT_NO_LIMITS）让 MATCH_PARENT 真正从状态栏顶铺到屏底
         popup[0].setClippingEnabled(false);
         popup[0].showAtLocation(host.getWindow().getDecorView(), Gravity.BOTTOM, 0, 0);
-        // 定位：当前曲与上次关闭时一致 → 恢复上次浏览位置（会话内记忆，
-        // 不跨重启）；变了 → 跟随新当前曲（其上方 3 行起，网易云同款）；
-        // 队列极短/无当前曲时不滚动（顶部即全景）
-        if (scrollTo == lastAnchorIndex && lastFirstVisible >= 0) {
-            lv.setSelection(Math.max(0, Math.min(lastFirstVisible, data.size() - 1)));
-        } else if (scrollTo >= 3) {
+        // 每次打开都定位到当前播放行：当前曲上方 3 行起（网易云同款，
+        // 当前曲仍落在视口内可及位置；含未布局首次，setSelection 会记住）。
+        // 旧版会话内浏览位置记忆已按用户要求移除（它会覆盖定位：
+        // 当前曲没变时恢复上次浏览位置而非跟随当前曲）
+        if (scrollTo >= 3) {
             lv.setSelection(scrollTo - 3);
+        } else if (scrollTo >= 0 && scrollTo < data.size()) {
+            lv.setSelection(scrollTo);
         }
 
         // 宿主窗口轻微暗化，关闭恢复
@@ -244,10 +238,6 @@ public class PlaylistPopup {
             @Override
             public void onDismiss() {
                 win.restore();
-                // 记忆快照：本次浏览位置 + 关闭瞬间的正在播队列序
-                // （重开时按此判断恢复现场还是跟随新曲）
-                lastFirstVisible = lv.getFirstVisiblePosition();
-                lastAnchorIndex = musicService.getQueueIndex();
             }
         });
     }

@@ -127,6 +127,20 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 返回键：条目多选态优先退出（OnBackPressedCallback；targetSdk 33+
+        // 预测性返回下废弃的 onBackPressed 不再回调）
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (entrySelectMode) {
+                    exitEntrySelectMode();
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
         setContentView(R.layout.activity_playlist_detail);
 
         playlistId = getIntent().getStringExtra(EXTRA_ID);
@@ -252,8 +266,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     @Override
     public void onPlaybackChanged(boolean playing) {
-        if (playIv != null) {
-            playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
+        playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
+        // 当前播放行指示条：跳动/停帧随播放态切换（整刷含 header，bind 幂等无闪烁）
+        if (rv.getAdapter() != null) {
+            rv.getAdapter().notifyDataSetChanged();
         }
         if (miniSpin != null) {
             if (playing) {
@@ -761,15 +777,6 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         }
     }
 
-    @Override
-    public void onBackPressed() {
-        if (entrySelectMode) {
-            exitEntrySelectMode();
-            return;
-        }
-        super.onBackPressed();
-    }
-
     // ==================== 曲目列表（含多选态） ====================
 
     /** 多选模式：选中集合存条目索引（rv position - 1；每次变更后整刷，移除时同步清理） */
@@ -813,10 +820,12 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 bindPlayAll((PlayAllVH) holder);
                 return;
             }
-            // 显示位置（0=header 1=播放全部行）→ 经 entryOrder 映射成条目真实索引；
-            // 排序只动显示序，选中集/移出/三点操作全用真实索引不漂移
+            // 条目索引（选中集/条目操作均用此坐标；0=header 1=播放全部行）
+            // → 经 entryOrder 映射成条目真实索引；排序只动显示序，选中集/移出/
+            // 三点操作全用真实索引不漂移；playingHere=当前播放行标识（渲染尾部上色）
             final int displayPos = position - 2;
             final int entryPos = entryOrder.get(displayPos);
+            boolean playingHere = false;
             final PlaylistStore.Entry e = playlist.entries.get(entryPos);
             final LocalMusicBean bean = matched.get(entryPos);
             boolean ok = bean != null;
@@ -863,8 +872,25 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 h.itemView.setBackgroundResource(displayPos == playlist.entries.size() - 1
                         ? R.drawable.group_card_bottom : R.drawable.group_card_mid);
                 h.numTv.setText(String.valueOf(displayPos + 1));
-                h.numTv.setVisibility(View.VISIBLE);
-                h.indicatorIv.setVisibility(View.GONE);
+                // 当前播放行标识（曲库同款）：序号隐去、序号区换跳动指示条
+                //（暂停停首帧），歌名变红（颜色在渲染尾部统一上色）；
+                // 条目按 stableKey 与当前曲目对号（未匹配行不可能命中）
+                LocalMusicBean cur = musicService != null ? musicService.getCurrentTrack() : null;
+                playingHere = bean != null && cur != null && cur.getStableKey() != null
+                        && cur.getStableKey().equals(bean.getStableKey());
+                h.numTv.setVisibility(playingHere ? View.INVISIBLE : View.VISIBLE);
+                if (playingHere) {
+                    h.indicatorIv.setVisibility(View.VISIBLE);
+                    if (musicService.isPlaying()) {
+                        h.indicatorIv.setImageResource(R.drawable.ic_playing_anim);
+                        ((android.graphics.drawable.AnimationDrawable)
+                                h.indicatorIv.getDrawable()).start();
+                    } else {
+                        h.indicatorIv.setImageResource(R.drawable.ic_playing_frame1);
+                    }
+                } else {
+                    h.indicatorIv.setVisibility(View.GONE);
+                }
                 h.indicatorIv.setBackground(null);
                 h.itemView.setOnClickListener(v -> {
                     if (bean == null) {
@@ -887,6 +913,9 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             }
             // 内容渲染照常走完（多选态同 Normal 行显示歌名/歌手/时长/音质，口径同曲库多选）
             h.songTv.setText(e.song);
+            // 当前播放行红字（曲库同款）；未匹配行维持灰
+            h.songTv.setTextColor(playingHere ? getColor(R.color.neteas_red)
+                    : (ok ? getColor(R.color.white) : getColor(R.color.grey_light)));
             h.singerTv.setText(ok ? bean.getSinger() + " - " + bean.getAlbum()
                     : TextUtilsSafe.concat(e.singer, e.album));
             h.durationTv.setText(e.duration);
@@ -915,7 +944,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 h.qualityTv.setText("无音源");
             }
             // 匹配态：可播正常色；未匹配灰且时长后缀标注文件缺失
-            h.songTv.setTextColor(ok ? getColor(R.color.white) : getColor(R.color.grey_light));
+            //（歌名色已在上方统一处理：播放行红/可播白/未匹配灰）
             h.singerTv.setTextColor(getColor(R.color.grey_light));
             h.durationTv.setTextColor(ok ? getColor(R.color.grey_light) : 0xFF777777);
         }
@@ -1059,10 +1088,31 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     private void updateEntrySelectCount() {
         android.widget.TextView countTv = findViewById(R.id.pl_select_count);
-        android.widget.TextView allBtn = findViewById(R.id.pl_select_all);
         countTv.setText("已选 " + entrySelected.size() + " 首");
-        allBtn.setText(entrySelected.size() >= playlist.entries.size()
-                ? "全不选" : "全选");
+        // 全选勾选框画态（工具条左侧，与列表行勾选圈同款视觉）
+        paintSelectAllBox((ImageView) findViewById(R.id.pl_select_all),
+                playlist != null && !playlist.entries.isEmpty()
+                        && entrySelected.size() >= playlist.entries.size());
+    }
+
+    /** 多选工具条全选勾选框画态：全选=红底白勾、未全选（含部分）=灰圈空心 */
+    private void paintSelectAllBox(ImageView iv, boolean allSelected) {
+        if (iv == null) {
+            return;
+        }
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (allSelected) {
+            bg.setColor(getColor(R.color.neteas_red));
+            iv.setImageResource(R.drawable.ic_check_white);
+        } else {
+            bg.setColor(0x00000000);
+            bg.setStroke(Math.max(1, (int) (1.2f * getResources()
+                    .getDisplayMetrics().density)), getColor(R.color.grey_light));
+            iv.setImageResource(android.R.color.transparent);
+        }
+        iv.setBackground(bg);
     }
 
     /** 批量移出：倒序删除（大索引先删，避免索引位移错删）后一次性落盘 */

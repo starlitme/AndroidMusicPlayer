@@ -63,7 +63,9 @@ public class MainActivity extends AppCompatActivity
     private ImageView playIv, nextIv, qualityIv, miniPlaylistIv;
     private ShapeableImageView miniCoverIv;
     private View miniBar, miniVinyl, titleNormal, titleSearch, titleSelect;
-    private TextView selectCountTv, selectAllBtn;
+    private TextView selectCountTv;
+    /** 多选工具条全选勾选框（与列表行勾选框同款视觉，画态见 paintSelectAllBox） */
+    private ImageView selectAllIv;
     private EditText searchEt;
     private RecyclerView musicRv;
     /** 分组页右侧快速索引条与导航气泡（仅分组 Tab 显示） */
@@ -91,7 +93,9 @@ public class MainActivity extends AppCompatActivity
     private boolean plSelectMode = false;
     /** 选中歌单 id 集（按 id 不按 position，重读列表后仍稳定） */
     private final java.util.HashSet<String> plSelectedIds = new java.util.HashSet<>();
-    private TextView plSelectCountTv, plSelectAllBtn;
+    private TextView plSelectCountTv;
+    /** 歌单多选全选勾选框（画态与歌曲多选同款） */
+    private ImageView plSelectAllIv;
     /** 本次 SAF 导出是否歌单批量合集（写入成功后退出多选态用） */
     private boolean pendingExportBatch = false;
     /** 待目录批量导出的歌单与格式（选完目标文件夹后逐个建文件写入） */
@@ -179,6 +183,8 @@ public class MainActivity extends AppCompatActivity
         setContentView(R.layout.activity_main);
         initView();
         requestNeededPermissions();
+        // 返回键：多选/搜索态优先退出（OnBackPressedCallback，见方法注释）
+        setupBackHandling();
         // 记录文件管理器等外部"打开方式"传入的音频文件（解析后等列表加载完再播）
         resolveOpenIntent(getIntent());
         // 启动服务使其独立于 Activity 生命周期运行，随后绑定获取控制接口
@@ -273,6 +279,16 @@ public class MainActivity extends AppCompatActivity
         super.onDestroy();
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // 退后台（UI_HIDDEN）即释放歌单封面缓存：挂后台驻留内存立降，
+        // 可见行位图由 View 持有不受影响，回前台滚动时按需重新提取
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            plCoverCache.evictAll();
+        }
+    }
+
     private void initView() {
         // 初始化控件的函数
         playIv = findViewById(R.id.mini_bar_play);
@@ -356,8 +372,8 @@ public class MainActivity extends AppCompatActivity
         });
         // 歌单多选工具条：全选/全不选、导出、取消
         plSelectCountTv = findViewById(R.id.pl_select_count);
-        plSelectAllBtn = findViewById(R.id.pl_select_all);
-        plSelectAllBtn.setOnClickListener(new View.OnClickListener() {
+        plSelectAllIv = findViewById(R.id.pl_select_all);
+        plSelectAllIv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!plSelectMode || playlists == null) {
@@ -381,6 +397,12 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onClick(View v) {
                 exportSelectedPlaylists();
+            }
+        });
+        findViewById(R.id.pl_select_delete).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmBatchDeletePlaylists();
             }
         });
         findViewById(R.id.pl_select_cancel).setOnClickListener(new View.OnClickListener() {
@@ -411,8 +433,8 @@ public class MainActivity extends AppCompatActivity
             }
         });
         // 多选态工具条：全选/全不选切换 / 加入歌单 / 取消
-        selectAllBtn = findViewById(R.id.local_music_select_all);
-        selectAllBtn.setOnClickListener(new View.OnClickListener() {
+        selectAllIv = findViewById(R.id.local_music_select_all);
+        selectAllIv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (adapter != null && adapter.isSelectMode()) {
@@ -700,14 +722,32 @@ public class MainActivity extends AppCompatActivity
         titleNormal.setVisibility(View.VISIBLE);
     }
 
-    /** 多选计数栏刷新（顺带同步全选按钮文字：已全选时变“全不选”） */
+    /** 多选计数栏刷新（勾选框态同步：已全选=红底白勾，否则灰圈空心） */
     private void updateSelectCount() {
         if (selectCountTv != null && adapter != null) {
             selectCountTv.setText("已选 " + adapter.getSelectedSet().size() + " 首");
-            if (selectAllBtn != null) {
-                selectAllBtn.setText(adapter.isAllSelected() ? "全不选" : "全选");
+            if (selectAllIv != null) {
+                paintSelectAllBox(selectAllIv, adapter.isAllSelected());
             }
         }
+    }
+
+    /** 多选工具条全选勾选框画态（与列表行勾选圈同款：全选=红底白勾、
+     *  未全选=透明底灰描边空心；未全选含部分选中，语义不误导） */
+    private void paintSelectAllBox(ImageView iv, boolean allSelected) {
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (allSelected) {
+            bg.setColor(getColor(R.color.neteas_red));
+            iv.setImageResource(R.drawable.ic_check_white);
+        } else {
+            bg.setColor(0x00000000);
+            bg.setStroke(Math.max(1, (int) (1.2f * getResources()
+                    .getDisplayMetrics().density)), getColor(R.color.grey_light));
+            iv.setImageResource(android.R.color.transparent);
+        }
+        iv.setBackground(bg);
     }
 
     /** 批量加入歌单：选中曲目走统一弹窗（带头像+新建入口，与单曲版同款），
@@ -929,23 +969,31 @@ public class MainActivity extends AppCompatActivity
         pm.show();
     }
 
-    /** 返回键：歌单多选态优先退出（歌单页无歌曲多选/搜索态冲突）；
-     *  再歌曲多选态、搜索态；非 App 主页场景不拦截 */
-    @Override
-    public void onBackPressed() {
-        if (plSelectMode) {
-            exitPlSelectMode();
-            return;
-        }
-        if (adapter != null && adapter.isSelectMode()) {
-            exitSelectMode();
-            return;
-        }
-        if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
-            exitSearchMode();
-            return;
-        }
-        super.onBackPressed();
+    /** 返回键处理：歌单多选态优先退出（歌单页无歌曲多选/搜索态冲突）；
+     *  再歌曲多选态、搜索态；无活动态不消费（走系统默认）。
+     *  OnBackPressedCallback 写法：targetSdk 33+ 预测性返回手势下
+     *  废弃的 onBackPressed() 不再收到回调（返回直接退出 App 的根源） */
+    private void setupBackHandling() {
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (plSelectMode) {
+                    exitPlSelectMode();
+                    return;
+                }
+                if (adapter != null && adapter.isSelectMode()) {
+                    exitSelectMode();
+                    return;
+                }
+                if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
+                    exitSearchMode();
+                    return;
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
     }
 
     /** PopupMenu 菜单项显示图标 + 主题自适应 tint（日深灰/夜浅灰，图标矢量本体纯白
@@ -1711,10 +1759,27 @@ public class MainActivity extends AppCompatActivity
                 String fmt = pendingTreeExportFmt;
                 String mime = fmtToMime(fmt);
                 int ok = 0;
+                String failReason = null; // 首个失败原因（回执定位用）
                 try {
                     android.net.Uri treeUri = data.getData();
+                    // 持久化目录授权：临时 grant（挂在返回 intent 的 flag 上）在
+                    // 部分定制 ROM（HyperOS/MIUI 等）不含子文档前缀授权，对 tree
+                    // 建子文件时 SecurityException——"多选导出全失败而单歌单另存
+                    // 正常"的根源；take 把授权落库（天然覆盖 tree 下全部后代 URI）。
+                    // 返回 intent 没带 persistable 标志时 take 会抛：吞掉退回
+                    // 临时授权继续尝试
+                    try {
+                        getContentResolver().takePersistableUriPermission(treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    } catch (Throwable ignored) {
+                    }
+                    // 目录 URI 必须用 UsingTree 变体构造（带 tree 段）：
+                    // SAF 目录授权按 tree 段前缀匹配，裸 buildDocumentUri
+                    // 生成的 URI 不带 tree 段，落在授权前缀之外——
+                    // createDocument 必然 Permission Denial（复测"权限拒绝"的根源）
                     android.net.Uri dirUri = android.provider.DocumentsContract
-                            .buildDocumentUri(treeUri.getAuthority(),
+                            .buildDocumentUriUsingTree(treeUri,
                                     android.provider.DocumentsContract.getTreeDocumentId(treeUri));
                     for (PlaylistStore.Playlist p : sel) {
                         try {
@@ -1730,17 +1795,25 @@ public class MainActivity extends AppCompatActivity
                             if (fileUri == null) {
                                 continue;
                             }
+                            // "w" 而非 "wt"：个别 Provider 对 wt 模式支持不全
                             java.io.OutputStream os = getContentResolver()
-                                    .openOutputStream(fileUri, "wt");
+                                    .openOutputStream(fileUri, "w");
                             os.write(body.getBytes("UTF-8"));
                             os.close();
                             ok++;
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            if (failReason == null) {
+                                failReason = e.getMessage() == null
+                                        ? e.getClass().getSimpleName() : e.getMessage();
+                            }
                             // 单个失败不中断，结束统一回执
                         }
                     }
                 } catch (Exception e) {
-                    Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                    if (failReason == null) {
+                        failReason = e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage();
+                    }
                 }
                 if (ok > 0) {
                     String msg = ok == sel.size() ? "已导出 " + ok + " 个文件到所选文件夹"
@@ -1748,7 +1821,10 @@ public class MainActivity extends AppCompatActivity
                     Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                     exitPlSelectMode();
                 } else if (ok == 0) {
-                    Toast.makeText(this, "导出失败：未写入任何文件", Toast.LENGTH_SHORT).show();
+                    // 全失败带上首个真实原因，不再泛泛"未写入任何文件"（无法定位）
+                    Toast.makeText(this, "导出失败："
+                            + (failReason != null ? failReason : "未写入任何文件"),
+                            Toast.LENGTH_LONG).show();
                 }
             }
             pendingTreeExport = null;
@@ -1810,7 +1886,7 @@ public class MainActivity extends AppCompatActivity
             // 其余歌单 icon 层复位隐藏（RecyclerView 复用保护）
             if (isFav) {
                 h.icon.setImageResource(R.drawable.ic_wyy_fav_music);
-                // 淡红（比对官方封面红心观感，比品牌红 C20C0C 浅一档）
+                // 淡红（官方封面红心观感；品牌红已统一亮红，同值直染）
                 h.icon.setColorFilter(0xFFEC4141, android.graphics.PorterDuff.Mode.SRC_IN);
                 h.icon.setVisibility(View.VISIBLE);
                 // 方案A：右下角小白心角标（与主心同源矢量，白色）
@@ -2022,15 +2098,67 @@ public class MainActivity extends AppCompatActivity
         }
     }
 
-    /** 多选计数与全选按钮文案（已全选变“全不选”） */
+    /** 多选计数与全选勾选框态（已全选=红底白勾） */
     private void updatePlSelectCount() {
         if (plSelectCountTv != null) {
             int total = playlists == null ? 0 : playlists.size();
             plSelectCountTv.setText("已选 " + plSelectedIds.size() + " 个");
-            if (plSelectAllBtn != null) {
-                plSelectAllBtn.setText(plSelectedIds.size() >= total ? "全不选" : "全选");
+            if (plSelectAllIv != null) {
+                paintSelectAllBox(plSelectAllIv,
+                        total > 0 && plSelectedIds.size() >= total);
             }
         }
+    }
+
+    /** 批量删除选中歌单：确认弹窗（与单个删除同款样式与文案风格）；
+     *  默认歌单（我喜欢的音乐）不可删，自动跳过——与三点菜单规则一致
+     *  （默认歌单只有导出没有删除项）；全部选中都不可删时提示 */
+    private void confirmBatchDeletePlaylists() {
+        if (!plSelectMode || playlists == null) {
+            return;
+        }
+        List<PlaylistStore.Playlist> sel = new java.util.ArrayList<>();
+        for (PlaylistStore.Playlist p : playlists) {
+            if (plSelectedIds.contains(p.id) && !PlaylistStore.isFavorite(p)) {
+                sel.add(p);
+            }
+        }
+        if (sel.isEmpty()) {
+            Toast.makeText(this, "没有可删除的歌单", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<PlaylistStore.Playlist> toDelete = sel;
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("删除歌单")
+                .setMessage("确定删除选中的 " + toDelete.size() + " 个歌单？")
+                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        // 先统计跳过的默认歌单（此刻选中集尚在，退出多选就清零了）
+                        int skipped = 0;
+                        for (PlaylistStore.Playlist p : playlists) {
+                            if (plSelectedIds.contains(p.id)
+                                    && PlaylistStore.isFavorite(p)) {
+                                skipped++;
+                            }
+                        }
+                        for (PlaylistStore.Playlist p : toDelete) {
+                            PlaylistStore.delete(MainActivity.this, p.id);
+                        }
+                        // 删除后清空选中（被删歌单 id 不再有效）再退出多选
+                        exitPlSelectMode();
+                        reloadPlaylists();
+                        // 全选时少删的数量来自默认歌单，回执说明免疑惑
+                        String msg = "已删除 " + toDelete.size() + " 个歌单";
+                        if (skipped > 0) {
+                            msg += "，我喜欢的音乐不删除";
+                        }
+                        Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
     }
 
     /** 批量导出：两种方式二选——合集单文件（JSON 整包，可整包导回）/
@@ -2053,11 +2181,24 @@ public class MainActivity extends AppCompatActivity
             Toast.makeText(this, "还没有选中歌单", Toast.LENGTH_SHORT).show();
             return;
         }
+        // 方式选择：改版为图标+主文案行（去括号说明、加粗更醒目；
+        // 图标=官方素材：合集=歌单图标、独立文件=文件夹图标）
+        java.util.List<java.util.Map<String, Object>> items = new java.util.ArrayList<>();
+        java.util.Map<String, Object> rowOne = new java.util.HashMap<>();
+        rowOne.put("icon", R.drawable.ic_playlist_tab);
+        rowOne.put("text", "合集单文件");
+        items.add(rowOne);
+        java.util.Map<String, Object> rowEach = new java.util.HashMap<>();
+        rowEach.put("icon", R.drawable.ic_folder);
+        rowEach.put("text", "每个歌单一个文件");
+        items.add(rowEach);
         DialogDim.attach(this, new AlertDialog.Builder(this,
                 R.style.ThemeOverlay_MusicPlayer_AlertDialog)
-                .setTitle("导出 " + sel.size() + " 个歌单为")
-                .setItems(new String[]{"合集单文件（JSON 整包，可整包导回）",
-                                "每个歌单一个文件（可选格式，适合分发）"},
+                .setTitle("导出 " + sel.size() + " 个歌单")
+                .setAdapter(new android.widget.SimpleAdapter(this, items,
+                                R.layout.dialog_item_menu,
+                                new String[]{"icon", "text"},
+                                new int[]{R.id.dialog_item_icon, R.id.dialog_item_text}),
                         new android.content.DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(android.content.DialogInterface d, int which) {
@@ -2094,20 +2235,22 @@ public class MainActivity extends AppCompatActivity
     private void chooseFormatThenExportEach(final List<PlaylistStore.Playlist> sel) {
         final String[] fmts = {PlaylistStore.FMT_JSON, PlaylistStore.FMT_M3U8,
                 PlaylistStore.FMT_M3U, PlaylistStore.FMT_TXT, PlaylistStore.FMT_CSV};
-        final String[] labels = {"JSON（备份，全信息）", "M3U8（通用播放器）",
-                "M3U（通用播放器）", "TXT（纯文本分享）", "CSV（表格）"};
+        final String[] labels = {"JSON", "M3U8", "M3U", "TXT", "CSV"};
         DialogDim.attach(this, new AlertDialog.Builder(this,
                 R.style.ThemeOverlay_MusicPlayer_AlertDialog)
-                .setTitle("每个歌单一个文件，格式")
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        pendingTreeExport = sel;
-                        pendingTreeExportFmt = fmts[which];
-                        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                        startActivityForResult(it, REQ_EXPORT_PLAYLIST_TREE);
-                    }
-                })
+                .setTitle("每个歌单一个文件，选择格式")
+                .setAdapter(new android.widget.ArrayAdapter<>(
+                                this, R.layout.dialog_item_bold,
+                                R.id.dialog_item_text, labels),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                pendingTreeExport = sel;
+                                pendingTreeExportFmt = fmts[which];
+                                Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                                startActivityForResult(it, REQ_EXPORT_PLAYLIST_TREE);
+                            }
+                        })
                 .setNegativeButton("取消", null)
                 .show());
     }
@@ -2179,21 +2322,23 @@ public class MainActivity extends AppCompatActivity
                 .show());
     }
 
-    /** 导出：先选格式（JSON 全信息备份 / M3U8·M3U 播放器通用 / TXT 人读 / CSV 表格） */
+    /** 导出：先选格式（去括号说明、加粗更醒目；格式含义见导出文件本身） */
     private void exportPlaylist(final PlaylistStore.Playlist p) {
         final String[] fmts = {PlaylistStore.FMT_JSON, PlaylistStore.FMT_M3U8,
                 PlaylistStore.FMT_M3U, PlaylistStore.FMT_TXT, PlaylistStore.FMT_CSV};
-        final String[] labels = {"JSON（备份，全信息）", "M3U8（通用播放器）",
-                "M3U（通用播放器）", "TXT（纯文本分享）", "CSV（表格）"};
+        final String[] labels = {"JSON", "M3U8", "M3U", "TXT", "CSV"};
         DialogDim.attach(this, new AlertDialog.Builder(this,
                 R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("导出「" + p.name + "」为")
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        exportAs(p, fmts[which]);
-                    }
-                })
+                .setAdapter(new android.widget.ArrayAdapter<>(
+                                this, R.layout.dialog_item_bold,
+                                R.id.dialog_item_text, labels),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                exportAs(p, fmts[which]);
+                            }
+                        })
                 .setNegativeButton("取消", null)
                 .show());
     }
@@ -2220,7 +2365,7 @@ public class MainActivity extends AppCompatActivity
         DialogDim.attach(this, new AlertDialog.Builder(this,
                 R.style.ThemeOverlay_MusicPlayer_AlertDialog)
                 .setTitle("删除歌单")
-                .setMessage("确定删除「" + p.name + "」？（仅删歌单，不动歌曲文件）")
+                .setMessage("确定删除「" + p.name + "」？")
                 .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
