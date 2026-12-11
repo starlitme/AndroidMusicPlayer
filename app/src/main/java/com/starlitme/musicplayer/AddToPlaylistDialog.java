@@ -118,6 +118,23 @@ public final class AddToPlaylistDialog {
         if (ctx instanceof android.app.Activity) {
             DialogDim.attach((android.app.Activity) ctx, dlg);
         }
+        // 滚动区高度封顶（同文件夹过滤弹窗的坑：AlertDialog 的 custom 槽
+        // addView 时把 custom view 的 LayoutParams 强制替换成 MATCH_PARENT/
+        // MATCH_PARENT，ScrollView 在 wrap 测量链下按内容全量展开——歌单
+        // 一多撑爆窗体：按钮挤出屏幕、内容全展开“无需滚动”但底部行不可见。
+        // show() 后 addView 已完成，写回才生效）：先按弹窗常规宽测内容自然
+        // 高度，与 55% 屏高取小——歌单少=内容高度（紧凑不空框），多=封顶
+        // 滚动。测量宽取 0.85 屏宽（EXACTLY）比实际弹窗宽略窄，行更易换行、
+        // 高度只会测大不测小（偏大安全：多留少量空白，绝不裁内容）
+        int wSpec = View.MeasureSpec.makeMeasureSpec(
+                (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.85f),
+                View.MeasureSpec.EXACTLY);
+        scroll.measure(wSpec, View.MeasureSpec.makeMeasureSpec(
+                0, View.MeasureSpec.UNSPECIFIED));
+        int cap = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.55f);
+        android.view.ViewGroup.LayoutParams scrollLp = scroll.getLayoutParams();
+        scrollLp.height = Math.min(scroll.getMeasuredHeight(), cap);
+        scroll.setLayoutParams(scrollLp);
     }
 
     /**

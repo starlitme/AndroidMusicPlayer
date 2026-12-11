@@ -124,35 +124,43 @@
                 android:textColor="@color/grey_light"/>
     </LinearLayout>
 
-    <!-- 重新扫描（主操作，红色，置上） -->
-    <TextView
+    <!-- 扫描操作：左右双键（重新扫描 / 保存并扫描） -->
+    <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:id="@+id/settings_btn_rescan"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginTop="28dp"
-            android:gravity="center"
-            android:text="重新扫描"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:textColor="#FFFFFFFF"
-            android:background="@color/neteas_red"/>
+            android:layout_marginTop="28dp">
 
-    <!-- 保存并重新扫描 -->
-    <TextView
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:id="@+id/settings_btn_save"
-            android:layout_marginLeft="16dp"
-            android:layout_marginRight="16dp"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
-            android:text="保存并重新扫描"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:textColor="@color/white"
-            android:background="@color/secondary_btn_bg"/>
+        <!-- 重新扫描（主操作，红底）居左 -->
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:layout_marginRight="6dp"
+                android:id="@+id/settings_btn_rescan"
+                android:gravity="center"
+                android:text="重新扫描"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFFFF"
+                android:background="@color/neteas_red"/>
+
+        <!-- 保存并扫描（次操作，灰底）居右 -->
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:layout_marginLeft="6dp"
+                android:id="@+id/settings_btn_save"
+                android:gravity="center"
+                android:text="保存并扫描"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"
+                android:background="@color/secondary_btn_bg"/>
+    </LinearLayout>
 
     <!-- 播放 -->
     <TextView

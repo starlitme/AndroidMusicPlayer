@@ -380,7 +380,7 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 intent.setAction(MusicService.ACTION_RESCAN);
                 intent.putExtra(MusicService.EXTRA_MIN_DURATION_SEC, sec);
                 startService(intent);
-                Toast.makeText(this, "已保存并重新扫描", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "已保存并扫描", Toast.LENGTH_SHORT).show();
                 goBack();
                 break;
             }
@@ -546,11 +546,12 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         };
 
         ListView lv = new ListView(this);
-        // 列表高度：屏高 55%（文件夹几十个时给足可视行数；AlertDialog 不会自动
-        // 给 setView 的内容分配高度，不设就是一两行的迷你窗），内容滚动查看
+        // 列表高度：屏高 55%（文件夹几十个时给足可视行数）。注意在此设
+        // LayoutParams 无效——AlertDialog 的 custom 槽 addView 时会强制替换成
+        // MATCH_PARENT/MATCH_PARENT（自带 lp 直接被丢），ListView 在 wrap 测量
+        // 链下按内容全量展开：文件夹少=一两行迷你窗、多=撑爆窗体（按钮被
+        // 挤出屏幕、列表全展开无需滚动）。真正生效的固定高度在 show() 后写回
         int lvHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
-        lv.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, lvHeight));
         // 表头：全选框（勾=全选显示/取消勾=全不选）+「文件夹/歌曲数量」列表题。
         // 全选框用 onClick 而非 onCheckedChange——行内勾选联动回写表头状态时
         // setChecked 不会误触 onClick，无监听环
@@ -593,10 +594,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 .setTitle("文件夹过滤")
                 .setMessage("勾选要显示的文件夹，未勾选的（含子目录）将从歌曲列表隐藏")
                 .setView(lv)
-                // 按钮位序：Material 对话框两键时 negative+positive 打包靠右（左空），
-                // 三键布局才是 [neutral][negative][positive]——保存走 neutral 独占左侧，
-                // 取消走 positive 在最右；neutral 点击即 dismiss，与“保存完关闭”语义吻合
-                .setNeutralButton("保存", (dialog, which) -> {
+                // 按钮排布与重命名歌单弹窗同款（系统惯例）：取消 negative 居左、
+                // 保存 positive 居右；positive 点击即 dismiss，与“保存完关闭”语义吻合
+                .setPositiveButton("保存", (dialog, which) -> {
                     // 保存排除集合（新建集合，不持 SP 内部引用）
                     getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
                             .edit().putStringSet(MusicService.KEY_EXCLUDED_DIRS,
@@ -605,26 +605,32 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                     Intent intent = new Intent(SettingsActivity.this, MusicService.class);
                     intent.setAction(MusicService.ACTION_RESCAN);
                     startService(intent);
-                    Toast.makeText(SettingsActivity.this, "已保存并重新扫描", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(SettingsActivity.this, "已保存并扫描", Toast.LENGTH_SHORT).show();
                 })
-                .setPositiveButton("取消", null)
+                .setNegativeButton("取消", null)
                 .show();
         // 遮罩同步渐变（DialogDim：卡片淡入淡出与背后遮罩同步，过渡自然）
         DialogDim.attach(this, dlg);
+        // 列表固定高度写回：show() 后 custom 槽 addView 已完成，此时
+        // setLayoutParams 触发重新测量必然生效——高度恒定 55% 屏高不随条目
+        // 数量变化，条目多时列表内部滚动（按钮始终在屏幕内）
+        ViewGroup.LayoutParams lvLp = lv.getLayoutParams();
+        lvLp.height = lvHeight;
+        lv.setLayoutParams(lvLp);
         // 按钮内缩：样式里的 margin 会被按钮栏 addView 重置（上一版零变化的原因），
         // show() 之后按钮已入容器，代码直改 MarginLayoutParams 必生效——
-        // 保存（neutral 靠左）左内缩，取消（positive 靠右）右内缩，24dp
+        // 保存（positive 靠右）右内缩，取消（negative 靠左）左内缩，24dp
         final int insetPx = (int) (24 * getResources().getDisplayMetrics().density);
-        android.widget.Button saveBtn = dlg.getButton(AlertDialog.BUTTON_NEUTRAL);
+        android.widget.Button saveBtn = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
         if (saveBtn != null && saveBtn.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) saveBtn.getLayoutParams();
-            lp.leftMargin = Math.max(lp.leftMargin, insetPx);
+            lp.rightMargin = Math.max(lp.rightMargin, insetPx);
             saveBtn.setLayoutParams(lp);
         }
-        android.widget.Button cancelBtn = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+        android.widget.Button cancelBtn = dlg.getButton(AlertDialog.BUTTON_NEGATIVE);
         if (cancelBtn != null && cancelBtn.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) cancelBtn.getLayoutParams();
-            lp.rightMargin = Math.max(lp.rightMargin, insetPx);
+            lp.leftMargin = Math.max(lp.leftMargin, insetPx);
             cancelBtn.setLayoutParams(lp);
         }
     }
