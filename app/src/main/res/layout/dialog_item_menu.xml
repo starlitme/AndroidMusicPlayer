@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 弹窗选项行：图标 + 加粗文字（导出方式选择等带图标的菜单，
-     比默认 setItems 纯文字更醒目；文字色随日夜主题） -->
+     比默认 setItems 纯文字更醒目；文字色随日夜主题；
+     图标 tint 成与文字同色（日间深灰/夜间浅灰），白色素材也日夜可见） -->
 <LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="match_parent"
@@ -17,6 +18,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:contentDescription="@null"
+            android:tint="@color/menu_text"
             android:id="@+id/dialog_item_icon"/>
 
     <TextView
