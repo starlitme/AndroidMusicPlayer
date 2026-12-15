@@ -11,8 +11,8 @@ android {
         applicationId "com.starlitme.musicplayer"
         minSdk 24
         targetSdk 36
-        versionCode 7
-        versionName '1.0.7'
+        versionCode 8
+        versionName '1.1.0'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -32,8 +32,11 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        // Java 11：AGP 8.9 + D8 完全脱糖，minSdk 24 无碍；源/目标 8 已被
+        // javac 标记未来移除（构建警告的来源），项目代码仍全部为 8 语法，
+        // 升级仅提升上限，零行为变化
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
     }
     lint {
         checkReleaseBuilds false
@@ -48,6 +51,18 @@ dependencies {
     implementation 'androidx.constraintlayout:constraintlayout:2.0.4'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.media:media:1.7.0'
+    // Media3/ExoPlayer（视频播放内核：本地视频 + http 直链 + m3u8 HLS 在线流）。
+    // exoplayer+hls 为 VideoPlayerActivity 实际使用的内核；session（系统媒体
+    // 会话接线）/ui（官方 PlayerView 控件）一并引入备用，暂未接线——音乐播放
+    // 仍是 MusicService 的 MediaPlayer（androidx.media 兼容层），不受影响
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
+    implementation 'androidx.media3:media3-session:1.11.1'
+    implementation 'androidx.media3:media3-ui:1.11.1'
+    // 纯编译期注解包（~20KB，不进 APK）：media3→guava 带的
+    // @ReflectionSupport 引用它，缺失时 javac 报“未知的枚举常量
+    // Level.FULL”警告——补上后注解可校验，无任何运行时影响
+    compileOnly 'com.google.j2objc:j2objc-annotations:3.0.0'
     implementation 'androidx.palette:palette:1.0.0'
     implementation 'net.jthink:jaudiotagger:3.0.1'
     testImplementation 'junit:junit:4.13.2'

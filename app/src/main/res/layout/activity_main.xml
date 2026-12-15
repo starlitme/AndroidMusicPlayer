@@ -573,6 +573,105 @@
                 </LinearLayout>
             </FrameLayout>
         </LinearLayout>
+
+        <!-- 片库内容区（视频页开关打开时可见；歌单态同构：标题栏 + 列表/空态） -->
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:id="@+id/local_music_content_video">
+
+            <!-- 片库标题栏：片库 | 共 N 个 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/black"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="片库"
+                        android:textSize="19sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"/>
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"
+                        android:id="@+id/video_count_tv"/>
+            </LinearLayout>
+
+            <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/divider"/>
+
+            <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1">
+
+                <!-- 满屏延伸（同曲库/歌单列表）：底 padding 134dp，
+                     末行完整露出在悬浮迷你栏之上 -->
+                <androidx.recyclerview.widget.RecyclerView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:overScrollMode="never"
+                        android:clipToPadding="false"
+                        android:paddingBottom="134dp"
+                        android:id="@+id/video_rv"/>
+
+                <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:orientation="vertical"
+                        android:gravity="center"
+                        android:id="@+id/video_empty">
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="没有找到视频"
+                            android:textSize="15sp"
+                            android:textColor="@color/grey_light"
+                            android:id="@+id/video_empty_title"/>
+
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textSize="12sp"
+                            android:textColor="@color/grey_light"
+                            android:id="@+id/video_empty_sub"/>
+
+                    <!-- 去授权（仅未授权空态显示）：跳本应用系统设置页（权限-视频） -->
+                    <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="14dp"
+                            android:gravity="center"
+                            android:paddingLeft="18dp"
+                            android:paddingRight="18dp"
+                            android:text="去授权"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/neteas_red"
+                            android:background="@drawable/btn_cover_action_primary"
+                            android:visibility="gone"
+                            android:id="@+id/video_empty_go"/>
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 悬浮迷你播放栏（胶囊：左黑胶圆凸/右对称圆边，浮于内容之上，

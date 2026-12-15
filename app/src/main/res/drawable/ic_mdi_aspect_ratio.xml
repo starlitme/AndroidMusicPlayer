@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pictogrammers MDI (Material Design Icons) · aspect-ratio「画面比例」（开源，Apache 2.0）
+     框角对角标记（视频画面比例/尺寸切换标识）——视频控制条「画面尺寸」按钮
+     （循环切换：适应/充满/拉伸/原始大小）。
+     pathData 为 MDI 官方原始数据原样保留，经 jsdelivr CDN（@mdi/svg npm 包）获取：
+     https://cdn.jsdelivr.net/npm/@mdi/svg@7.4.47/svg/aspect-ratio.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M19,12H17V15H14V17H19V12M7,9H10V7H5V12H7V9M21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19V5A2,2 0 0,0 21,3M21,19H3V5H21V19Z"/>
+</vector>

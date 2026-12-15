@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 悬浮底部导航（胶囊造型，与悬浮迷你栏同风格）：曲库 | 歌单 两个大 Tab。
+<!-- 悬浮底部导航（胶囊造型，与悬浮迷你栏同风格）：曲库 | 歌单 | 片库。
+      - 片库 Tab 由设置页「视频页开关」控制显隐（关=回两 Tab 现状，开关关闭时
+        隐藏且不占位，歌单仍在曲库右侧；开=三 Tab 并排、歌单居中）
       - 图标在上、文字在下（垂直排列），选中态（红字粗体+图标红）由 Java 控制，
-        选中 Tab 图标+文字整体轻微上浮（浮起动效）+ 灰阶胶囊背景
-        （nav_tab_pill_bg selector state_selected，与 TAB 栏同款全胶囊造型，
+        选中 Tab 灰阶胶囊背景（nav_tab_pill_bg selector 与 TAB 栏同款全胶囊，
         无涟漪）；胶囊纵向留 4dp 边距不顶胶囊圆角，横向留 3dp
       - 收窄居中：整条 wrap_content 由 activity_main 底部居中悬浮，每个 Tab 定宽
-        92dp，两 Tab 紧凑相邻，不再拉伸全屏宽
+        92dp，Tab 紧凑相邻，不再拉伸全屏宽
       - 60dp 高全胶囊（floating_nav_bar_bg 圆角 30dp，与悬浮迷你栏胶囊等高），elevation 6dp -->
 <LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
@@ -75,5 +76,38 @@
                 android:textSize="13sp"
                 android:textColor="@color/grey_light"
                 android:id="@+id/nav_tab_playlist_text"/>
+    </LinearLayout>
+
+    <!-- 片库 Tab：本地视频（设置开关控制显隐，默认隐藏；打开后歌单居中）。
+         图标 ic_wyy_box_play（官方图标 pathData 组合衍生：盒+播放三角） -->
+    <LinearLayout
+            android:layout_width="92dp"
+            android:layout_height="match_parent"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:background="@drawable/nav_tab_pill_bg"
+            android:visibility="gone"
+            android:id="@+id/nav_tab_video">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_wyy_box_play"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"
+                android:id="@+id/nav_tab_video_icon"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="片库"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"
+                android:id="@+id/nav_tab_video_text"/>
     </LinearLayout>
 </LinearLayout>

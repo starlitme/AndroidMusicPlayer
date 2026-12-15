@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -19,7 +18,6 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
@@ -29,16 +27,28 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.TextUtils;
+import android.util.Log;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
-import androidx.media.app.NotificationCompat.MediaStyle;
-// 说明：androidx.media:media:1.7.0 发布产物中，以下三个核心类仍在旧的
-// android.support.v4.media 包下（该库的历史遗留，Jetifier 在本工具链下不改写它），
-// 因此必须按实际存在的包名导入，MediaStyle 则在 androidx.media.app 下
-import android.support.v4.media.MediaMetadataCompat;
-import android.support.v4.media.session.MediaSessionCompat;
-import android.support.v4.media.session.PlaybackStateCompat;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.util.concurrent.ListenableFuture;
+
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.ForwardingPlayer;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.session.CommandButton;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.MediaSessionService;
+import androidx.media3.session.MediaStyleNotificationHelper;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionCommands;
+import androidx.media3.session.SessionResult;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -52,15 +62,25 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 音乐播放前台服务。
+ * 音乐播放前台服务（media3 版：MediaSessionService + ExoPlayer + MediaSession）。
  *
- * 设计要点（对应修复的深色模式 bug）：
- * 1. MediaPlayer 全程只存在这一个实例，生命周期与 Activity 完全解耦。
- *    Activity 因深浅色切换等配置变更被系统销毁重建时，播放状态不受任何影响。
- * 2. 通知栏媒体控制（MediaStyle + MediaSession）由本服务承载。
- * 3. Activity 只通过 Binder 做展示与转发操作。
+ * 设计要点：
+ * 1. ExoPlayer 全程只存在这一个实例（包一层 ForwardingPlayer 拦截播控
+ *    命令），生命周期与 Activity 完全解耦；队列/播放模式独立于此层，
+ *    一首一 set，接续逻辑在 STATE_ENDED 集中处理（与旧 MediaPlayer 的
+ *    onCompletion 同语义）。
+ * 2. 通知：自建 NotificationCompat（六按钮/紧凑视图/封面 MediaStyle 不变），
+ *    自管时机（出声即挂前台、暂停保留、点关闭才撤——复刻迁移前行为；
+ *    override 单参 onUpdateNotification 宣告接管，框架异步路径不再触碰），
+ *    MediaStyle 换用 media3 的 MediaStyleNotificationHelper 挂 session token。
+ * 3. 队列推进（next/previous/四模式）为本服务自有逻辑，不交给
+ *    ExoPlayer 播放列表——保持既有行为零变化。
+ * 4. 音频焦点仍手动管理（handleAudioFocus=false）：保住「与其他应用
+ *    同时播放」开关的既有语义。
+ * 5. Activity 只通过 Binder 做展示与转发操作（onBind 双分发：media3
+ *    框架绑定走 super，页面绑定走 LocalBinder，UI 层零改动）。
  */
-public class MusicService extends Service {
+public class MusicService extends MediaSessionService {
 
     public static final String ACTION_PLAY_PAUSE = "com.starlitme.musicplayer.action.PLAY_PAUSE";
     public static final String ACTION_NEXT = "com.starlitme.musicplayer.action.NEXT";
@@ -72,6 +92,8 @@ public class MusicService extends Service {
     public static final String ACTION_TOGGLE_LIKE = "com.starlitme.musicplayer.action.TOGGLE_LIKE";
     /** 重新扫描本地音乐；附带 EXTRA_MIN_DURATION_SEC 时同时更新过滤时长 */
     public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
+    /** 视频播放页起播请求：仅暂停正在播的音乐（已暂停/未播不动作，绝不误启动） */
+    public static final String ACTION_VIDEO_PAUSE = "com.starlitme.musicplayer.action.VIDEO_PAUSE";
     public static final String EXTRA_MIN_DURATION_SEC = "min_duration_sec";
 
     /** 状态栏歌词：当前行变化广播（同包内定向发送，StatusBarLrcService 接收）。
@@ -102,10 +124,171 @@ public class MusicService extends Service {
     private static final int DEFAULT_MIN_DURATION_SEC = 60;
 
     private static final int NOTIFICATION_ID = 100;
+    /** 视频：通知 id 与会话（视频播放期间进通知栏/系统媒体控制） */
+    private static final int VIDEO_NOTIFICATION_ID = 101;
+    private MediaSession videoSession;
+    /** 音乐通知被视频让位过（仅此情形退出时归还，避免凭空冒出音乐通知） */
+    private boolean musicNotifSuppressedByVideo = false;
+    /** 视频播放页弱引用（关闭按钮要通知它 finish；防泄漏用 WeakReference） */
+    private static java.lang.ref.WeakReference<VideoPlayerActivity> videoActivityRef;
+
+    /** 视频页注册自身（onCreate 调；onDestroy 后引用自动失效） */
+    public static void setVideoActivity(VideoPlayerActivity a) {
+        videoActivityRef = new java.lang.ref.WeakReference<>(a);
+    }
+
+    /** 视频页存活实例（片库进程内直切换片入口）；已销毁返回 null */
+    public static VideoPlayerActivity getVideoActivity() {
+        return videoActivityRef == null ? null : videoActivityRef.get();
+    }
+
+    // ==================== 视频：通知栏会话 ====================
+
+    /** 视频播放开启系统媒体通知（视频页 onCreate/换片时调用；视频 player
+     *  由页面持有，会话桥接转发播控）。音乐通知同期让位（暂停态卡撤下、
+     *  视频卡独占媒体控制，避免双卡），退出视频后归还。
+     *  换片重入幂等：会话已存在时仅 setPlayer 换芯，绝不销毁重建——
+     *  session 对象是系统侧（PiP 小窗菜单/系统媒体卡）的绑定凭据，
+     *  重建即断（小窗直切换片后菜单按钮消失的根源）；通知/前台链
+     *  仅首建时走（换片刷新由 updateVideoNotification 负责） */
+    public void openVideoSession(Player vp) {
+        if (videoSession != null) {
+            try {
+                videoSession.setPlayer(new VideoPlayerBridge(vp));
+                return;
+            } catch (Throwable t) {
+                // 官方 API 意外失败（理论不可达）：退回复建路径兜底
+                android.util.Log.w("MusicService", "video setPlayer failed, rebuild", t);
+                releaseVideoSession();
+            }
+        }
+        try {
+            videoSession = new MediaSession.Builder(this, new VideoPlayerBridge(vp))
+                    // 唯一 ID：同一服务多会话不可重复（默认都是空串，曾因此
+                    // addSession 拋 SessionID 冲突异常被静默吞，通知发不出来）
+                    .setId("video")
+                    .setSessionActivity(buildVideoContentIntent())
+                    .build();
+            addSession(videoSession);
+        } catch (Throwable t) {
+            // 不静默：留栈到日志，问题可在 logcat 定位（不崩进程）
+            android.util.Log.w("MusicService", "openVideoSession failed", t);
+            videoSession = null;
+            return;
+        }
+        // 音乐通知让位（服务仍在，bind 保活；前台标记由视频通知接管）
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (inForeground) {
+            musicNotifSuppressedByVideo = true;
+            stopForeground(false); // DETACH：不撤通知，保留可见性直到换位
+            inForeground = false;
+        }
+        if (nm != null) {
+            nm.cancel(NOTIFICATION_ID);
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(VIDEO_NOTIFICATION_ID, buildVideoNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(VIDEO_NOTIFICATION_ID, buildVideoNotification());
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("MusicService", "video startForeground failed", t);
+        }
+    }
+
+    /** 视频通知随剧集切换重建（标题取自当前 MediaItem.metadata） */
+    public void updateVideoNotification() {
+        if (videoSession == null) {
+            return;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(VIDEO_NOTIFICATION_ID, buildVideoNotification());
+        }
+    }
+
+    /** 视频通知（系统媒体卡按会话渲染播放/暂停/关闭；addAction 兜底
+     *  旧 ROM 的通知直接渲染路径） */
+    private Notification buildVideoNotification() {
+        String title = "视频播放";
+        try {
+            Player p = videoSession.getPlayer();
+            if (p != null && p.getCurrentMediaItem() != null
+                    && p.getCurrentMediaItem().mediaMetadata.title != null) {
+                title = String.valueOf(p.getCurrentMediaItem().mediaMetadata.title);
+            }
+        } catch (Throwable ignored) {
+        }
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_music)
+                .setContentTitle(title)
+                .setContentIntent(buildVideoContentIntent())
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setStyle(new MediaStyleNotificationHelper.MediaStyle(videoSession))
+                .build();
+    }
+
+    /** 结束视频会话（视频页 onDestroy）：撤视频通知，音乐通知仅在被让位过时归还 */
+    public void closeVideoSession() {
+        releaseVideoSession();
+        try {
+            if (musicNotifSuppressedByVideo) {
+                musicNotifSuppressedByVideo = false;
+                startForegroundOnce();
+                updateNotification();
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("MusicService", "restore music notification failed", t);
+        }
+    }
+
+    /** 仅释放视频会话与通知（不碰音乐通知）：openVideoSession 内部复用 */
+    private void releaseVideoSession() {
+        if (videoSession != null) {
+            try {
+                videoSession.release();
+            } catch (Throwable ignored) {
+            }
+            videoSession = null;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(VIDEO_NOTIFICATION_ID);
+        }
+    }
+
+    /** 视频 player 的会话桥：play/pause 透传（通知栏/锁屏/耳机控制）；
+     *  stop（关闭按钮）→ 结束视频页整体（页面 finish 里会 closeVideoSession） */
+    private class VideoPlayerBridge extends androidx.media3.common.ForwardingPlayer {
+        VideoPlayerBridge(Player wrapped) {
+            super(wrapped);
+        }
+
+        @Override
+        public void stop() {
+            VideoPlayerActivity act = videoActivityRef == null ? null : videoActivityRef.get();
+            if (act != null && !act.isFinishing()) {
+                act.finish();
+            } else {
+                closeVideoSession();
+            }
+        }
+    }
     private static final String CHANNEL_ID = "music_playback_channel";
 
-    private MediaPlayer player;
-    private MediaSessionCompat session;
+    /** 播放内核：ExoPlayer（不自动焦点/不自动耳机拔出——两者均手动，行为不变） */
+    private ExoPlayer player;
+    /** 会话包装的转发层：拦 play/pause/next/previous/stop/seek 等系统面板
+     *  与通知按钮的播控命令，路由到本服务既有方法（习惯零变化） */
+    private ForwardingPlayer forwardingPlayer;
+    /** media3 会话（替代 MediaSessionCompat：锁屏/系统媒体控制/自定义按钮） */
+    private MediaSession mediaSession;
+    /** 媒体卡按钮的授权载体（详见 connectMediaButtonAuthController 注释） */
+    private ListenableFuture<MediaController> mediaButtonAuthFuture;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     /** 当前是否持有音频焦点；请求失败时不发声 */
@@ -124,7 +307,7 @@ public class MusicService extends Service {
                     if (mix) {
                         // 开：物理释放当前焦点（他应用可立即拿回），本应用继续播放不受打断
                         freePhysicalFocus();
-                    } else if (player.isPlaying()) {
+                    } else if (isUiPlaying()) {
                         // 关：撤掉 mix 假旗重新入焦点协议；抢不到则暂停等焦点回来续播
                         hasFocus = false;
                         if (!requestFocus()) {
@@ -153,10 +336,22 @@ public class MusicService extends Service {
     public static final String KEY_QUEUE_ORDER = "queue_order_json";
     /** 标签编辑入口开关（三点菜单第三项「音乐标签」显示与否），默认关 */
     public static final String KEY_TAG_EDIT_ENABLED = "tag_edit_enabled";
+    /** 视频页开关（主页底栏「片库」Tab 显隐，读本地视频；默认关） */
+    public static final String KEY_VIDEO_PAGE_ENABLED = "video_page_enabled";
+    /** 视频快进/快退单次时长（秒，控制条官方 -/+ 按钮；默认 10） */
+    public static final String KEY_VIDEO_SEEK_SEC = "video_seek_sec";
+    /** 视频长按快进倍速（2/2.5/3/4；默认 3） */
+    public static final String KEY_VIDEO_FF_SPEED = "video_ff_speed";
+    /** 视频读取权限系统弹窗只出一次（含拒绝；此后未授权不再弹，空态引导去系统设置） */
+    public static final String KEY_VIDEO_PERM_ASKED = "video_perm_asked";
+    /** 曾至少授权过一次（全量或部分）。「仅本次允许」到期收回后凭此标记重新弹框
+     *  ——一次性授权的正确语义就是下次会话再问；硬拒绝时系统自动不弹框不会骚扰 */
+    public static final String KEY_VIDEO_PERM_GRANTED_ONCE = "video_perm_granted_once";
     /** 暂停时记录的进度，恢复播放时 seekTo 回去 */
     private int pausePositionInSong = 0;
-    /** 连续播放失败计数（文件损坏自动跳歌的循环保护；start 成功清零） */
+    /** 连续播放失败计数（文件损坏自动跳歌的循环保护；play 成功清零） */
     private int playFailCount = 0;
+    /** 前台服务已挂（通知自管；startForegroundOnce 挂/updateNotification 门槛） */
     private boolean inForeground = false;
     /** 随机模式已播历史（bean 引用集合，整轮内不重复；重排/重扫作废） */
     private List<LocalMusicBean> shuffleHistory;
@@ -186,9 +381,6 @@ public class MusicService extends Service {
 
     /** 会话保活刷新周期：系统媒体通知进度由 PlaybackState 外推渲染，
      *  任何一次“位置被钉死”的坏状态都会永久卡住通知；播放期间周期回写真实位置自愈 */
-    private static final long SESSION_REFRESH_MS = 1000L;
-    /** 状态栏歌词换行检查节拍：200ms（1s 节拍下换行平均迟到 500ms/最坏 1s，
-     *  200ms 降到 100/200ms，唱词显示感知阈值内；仅查表比较，无变化不发广播） */
     private static final long LRC_REFRESH_MS = 200L;
 
     // ==================== 状态栏歌词（服务端数据源） ====================
@@ -209,30 +401,18 @@ public class MusicService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (ACTION_STATUSBAR_LRC_QUERY.equals(intent.getAction())) {
-                pushCurrentLrc(player != null && player.isPlaying());
+                pushCurrentLrc(isUiPlaying());
             }
         }
     };
 
-    /** 周期回写真实播放状态（仅在播放中自循环；停止/暂停自然停）。
-     *  只管 MediaSession 进度刻度（1s 对系统进度条足够），歌词行推进在 lrcRefresh。 */
-    private final Runnable sessionRefresh = new Runnable() {
-        @Override
-        public void run() {
-            if (player != null && player.isPlaying()) {
-                updateSessionPlaybackState();
-                mainHandler.postDelayed(this, SESSION_REFRESH_MS);
-            }
-        }
-    };
-
-    /** 状态栏歌词换行检查：独立高频节拍（200ms），平均迟到 500ms→100ms。
-     *  与 sessionRefresh 同生命周期（scheduleSessionRefresh 统一挂/摘）；
+    /** 状态栏歌词换行检查：独立高频节拍（200ms），平均迟到 500ms→100ms.
+     *  与 session 保活同生命周期（scheduleSessionRefresh 统一挂/摘）；
      *  行没变不发广播，开销只是一次数组二分查找。 */
     private final Runnable lrcRefresh = new Runnable() {
         @Override
         public void run() {
-            if (player != null && player.isPlaying()) {
+            if (isUiPlaying()) {
                 pushStatusbarLyricIfChanged();
                 mainHandler.postDelayed(this, LRC_REFRESH_MS);
             }
@@ -280,102 +460,75 @@ public class MusicService extends Service {
     public void onCreate() {
         super.onCreate();
         serviceAlive = true;
-        player = new MediaPlayer();
-        // 一首播完按模式接续（单曲重播/顺序末尾停/其他走 next）
-        player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+        player = new ExoPlayer.Builder(this)
+                // 手动焦点管理（保留「与其他应用同时播放」开关的既有语义），
+                // 不交给 ExoPlayer 自动处理
+                .setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
+                                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                                .build(),
+                        false)
+                .build();
+        // 一首一 set：播完/出错的事件驱动接续逻辑（与旧 MediaPlayer 的
+        // onCompletion/onError 同语义，四模式分支一行未动）
+        player.addListener(new Player.Listener() {
             @Override
-            public void onCompletion(MediaPlayer mp) {
-                if (musicList.isEmpty()) {
-                    return;
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_ENDED) {
+                    handlePlaybackEnded();
                 }
-                if (playMode == MODE_ONE_LOOP) {
-                    // 显式归零：部分设备上 onCompletion 后 start() 重播，瞬时
-                    // getCurrentPosition() 仍返回上轮末尾位置（播放器状态未稳定）
-                    player.seekTo(0);
-                    player.start(); // 单曲循环：原地重播
-                    // 关键：不要立即回写 session！此刻采样容易拿到“末尾位置”，
-                    // 写进去系统进度条就被钉死在 100%（即“卡在播完”的根因）。
-                    // 改为 250ms 延迟快照（状态已稳定）+ 会话保活周期自愈
-                    mainHandler.removeCallbacks(sessionRefresh);
-                    mainHandler.postDelayed(sessionRefresh, 250);
-                    // 歌词节拍同样先摘后挂：重播瞬间位置未稳定，旧节拍若在此间
-                    // 触发会按“上轮末尾位置”推错行
-                    mainHandler.removeCallbacks(lrcRefresh);
-                    mainHandler.postDelayed(lrcRefresh, 250);
-                    // 悬浮歌词：重播后进度归零、当前句退回前奏，同样延后 250ms
-                    // 采样同步（避开重播瞬间位置未稳定的竞态；服务已销毁则跳过）
-                    mainHandler.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (player != null && player.isPlaying()) {
-                                pushCurrentLrc(true);
-                            }
-                        }
-                    }, 250);
-                    return;
-                }
-                if (playMode == MODE_SEQUENCE && isAtQueueEnd()) {
-                    // 顺序模式：末尾停住，按钮态要回到"播放"，进度定格
-                    updateSessionPlaybackState();
-                    updateNotification();
-                    notifyPlaybackChanged();
-                    // 自然停住：悬浮歌词隐藏
-                    sendSbLrcState(false, "");
-                    return;
-                }
-                next();
             }
-        });
-        // 播放出错（文件损坏等）时跳下一首，避免整曲卡死
-        player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+
             @Override
-            public boolean onError(MediaPlayer mp, int what, int extra) {
+            public void onPlayerError(PlaybackException error) {
+                // 文件损坏/不可解码：Toast+跳歌+连续失败上限（旧版同步 prepare
+                // 失败路径同行为；达上限停下并同步 UI 为暂停态）
                 if (!musicList.isEmpty()) {
-                    next();
-                }
-                return true;
-            }
-        });
-        session = new MediaSessionCompat(this, "MusicService");
-        session.setCallback(new MediaSessionCompat.Callback() {
-            @Override
-            public void onPlay() {
-                resume();
-            }
-
-            @Override
-            public void onPause() {
-                pause();
-            }
-
-            @Override
-            public void onSkipToNext() {
-                next();
-            }
-
-            @Override
-            public void onSkipToPrevious() {
-                previous();
-            }
-
-            @Override
-            public void onStop() {
-                stopPlayback();
-            }
-
-            @Override
-            public void onCustomAction(String action, Bundle extras) {
-                // HyperOS 控制中心媒体面板的自定义按钮（从 PlaybackState custom
-                // actions 取，见 updateSessionPlaybackState）与通知 actions 同路径；
-                // 面板图标刷新已在 cyclePlayMode/toggleLikeCurrent 内统一完成
-                if (ACTION_CYCLE_PLAY_MODE.equals(action)) {
-                    cyclePlayMode();
-                } else if (ACTION_TOGGLE_LIKE.equals(action)) {
-                    toggleLikeCurrent();
+                    Toast.makeText(MusicService.this,
+                            "该文件无法播放", Toast.LENGTH_SHORT).show();
+                    onPlayFailed();
                 }
             }
         });
-        session.setActive(true);
+        // 会话包装：通知/锁屏/系统媒体面板的播控命令经此转发，
+        // 语义与旧 MediaSessionCompat 回调完全一一对应
+        forwardingPlayer = new PlayerBridge(player);
+        mediaSession = new MediaSession.Builder(this, forwardingPlayer)
+                // 显式 ID：同一 MediaSessionService 内多会话 ID 必须唯一
+                //（默认同为空串，视频会话曾因此 addSession 拋异常被吞）
+                .setId("music")
+                .setSessionActivity(buildContentIntent())
+                .setBitmapLoader(new EmbeddedArtLoader())
+                .setCallback(new MediaSession.Callback() {
+                    @Override
+                    public MediaSession.ConnectionResult onConnect(
+                            MediaSession session, MediaSession.ControllerInfo controller) {
+                        SessionCommands cmds = new SessionCommands.Builder()
+                                .add(new SessionCommand(ACTION_CYCLE_PLAY_MODE, Bundle.EMPTY))
+                                .add(new SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY))
+                                .build();
+                        return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                                .setAvailableSessionCommands(cmds)
+                                .build();
+                    }
+
+                    @Override
+                    public com.google.common.util.concurrent.ListenableFuture<SessionResult> onCustomCommand(
+                            MediaSession session, MediaSession.ControllerInfo controller,
+                            SessionCommand customCommand, Bundle extras) {
+                        // HyperOS 控制中心媒体面板的自定义按钮（模式/红心）与
+                        // 通知 actions 同路径；图标刷新已统一收进对应方法
+                        String action = customCommand.customAction;
+                        if (ACTION_CYCLE_PLAY_MODE.equals(action)) {
+                            cyclePlayMode();
+                        } else if (ACTION_TOGGLE_LIKE.equals(action)) {
+                            toggleLikeCurrent();
+                        }
+                        return com.google.common.util.concurrent.Futures.immediateFuture(
+                                new SessionResult(SessionResult.RESULT_SUCCESS));
+                    }
+                })
+                .build();
         createNotificationChannel();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         registerNoisyReceiver();
@@ -390,6 +543,257 @@ public class MusicService extends Service {
         } else {
             registerReceiver(sbLrcQueryReceiver, qf);
         }
+        // 媒体卡按钮授权补丁：自建一个仿 media3 媒体通知控制器的进程内连接。
+        // 根因（1.11.1 字节码实证）：onUpdateNotification 已被本服务接管，
+        // MediaNotificationManager 的进程内控制器永不连接；而 stub 的可用
+        // session 命令只在“该连接建立时”才从 onConnect 的 ConnectionResult
+        // 灌入，初值 DEFAULT_SESSION_COMMANDS 不含自定义 action ——
+        // refreshMediaButtonPreferences 的按钮每次都被判不可用剔除，
+        // 媒体卡 customActions 恒空。自建控制器 connectionHints 复刻
+        // MediaNotificationManager 连接特征（同名 key，同包名，控制器版本
+        // 由 media3 自动注入非 0），isMediaNotificationController 判定通过，
+        // 授权即从此连接灌入 stub。
+        // key 为 media3 内部保留值，升级 media3 版本时需复核。
+        Bundle authHints = new Bundle();
+        authHints.putBoolean("androidx.media3.session.MediaNotificationManager", true);
+        mediaButtonAuthFuture = new MediaController.Builder(this, mediaSession.getToken())
+                .setConnectionHints(authHints)
+                .buildAsync();
+        // 连接完成 = 授权已入 stub，重设一遍按钮并立即重发 PlaybackState
+        mediaButtonAuthFuture.addListener(this::onMediaButtonAuthReady, mainHandler::post);
+        refreshMediaButtonPreferences(); // 面板模式/红心按钮（会话层）初次就位
+    }
+
+    /** 授权载体连接完成的回调：setMediaButtonPreferences 路径会立即重发
+     *  PlaybackState（lambda$9 主动 updateLegacySessionPlaybackState），
+     *  customActions 不用等下一次播控事件即可见。失败重设同样无害 */
+    private void onMediaButtonAuthReady() {
+        try {
+            refreshMediaButtonPreferences();
+        } catch (Throwable t) {
+            Log.w("MusicService", "media button auth callback failed", t);
+        }
+    }
+
+    /** 播完接续（原 onCompletion 同逻辑）：单曲重播/顺序末尾停/其他走 next */
+    private void handlePlaybackEnded() {
+        if (musicList.isEmpty()) {
+            return;
+        }
+        if (playMode == MODE_ONE_LOOP) {
+            // 显式归零：重播瞬间旧采样容易拿到末尾位置，歌词节拍先摘后挂 250ms
+            player.seekTo(0);
+            player.play();
+            mainHandler.removeCallbacks(lrcRefresh);
+            mainHandler.postDelayed(lrcRefresh, 250);
+            mainHandler.postDelayed(new Runnable() {
+                @Override
+                    public void run() {
+                        if (isUiPlaying()) {
+                            pushCurrentLrc(true);
+                        }
+                    }
+            }, 250);
+            return;
+        }
+        if (playMode == MODE_SEQUENCE && isAtQueueEnd()) {
+            // 顺序模式：末尾停住，按钮态要回到"播放"，进度定格
+            updateNotification();
+            notifyPlaybackChanged();
+            // 自然停住：悬浮歌词隐藏
+            sendSbLrcState(false, "");
+            return;
+        }
+        next();
+    }
+
+    /** 播控命令转发层：拦截会话/通知按钮命令，路由到本服务既有方法。
+     *  外部入口（play/pause/seek 等）直接调 wrapped player，不经此处，无递归 */
+    private class PlayerBridge extends ForwardingPlayer {
+        PlayerBridge(Player wrapped) {
+            super(wrapped);
+        }
+
+        @Override
+        public void play() {
+            MusicService.this.resume();
+        }
+
+        @Override
+        public void pause() {
+            MusicService.this.pause();
+        }
+
+        @Override
+        public void stop() {
+            MusicService.this.stopPlayback();
+        }
+
+        @Override
+        public void seekTo(long positionMs) {
+            MusicService.this.seekTo((int) positionMs);
+        }
+
+        @Override
+        public void seekToNext() {
+            next();
+        }
+
+        @Override
+        public void seekToPrevious() {
+            previous();
+        }
+
+        @Override
+        public void seekToNextMediaItem() {
+            next();
+        }
+
+        @Override
+        public void seekToPreviousMediaItem() {
+            previous();
+        }
+
+        @Override
+        public boolean isCommandAvailable(int command) {
+            // 队列推进由本服务自治（一首一 set），通知/面板的上下个按钮
+            // 始终可用（与旧 PlaybackState 恒定 advertise 同语义）
+            if (command == COMMAND_SEEK_TO_NEXT || command == COMMAND_SEEK_TO_PREVIOUS) {
+                return true;
+            }
+            return super.isCommandAvailable(command);
+        }
+
+        @Override
+        public Commands getAvailableCommands() {
+            return super.getAvailableCommands().buildUpon()
+                    .add(COMMAND_SEEK_TO_NEXT)
+                    .add(COMMAND_SEEK_TO_PREVIOUS)
+                    .build();
+        }
+    }
+
+    /** 内嵌封面加载器（会话侧 artwork 来源）：artworkUri=歌曲自身 uri，
+     *  这里用 MediaMetadataRetriever 提内嵌图并降采样解码（目标 1024）；
+     *  路径结果 LruCache 异步后不再进 IO；对非本地音频 uri 返回失败。
+     *  播放中的曲目对象不被触碰——封面只在会话层异步就位 */
+    private class EmbeddedArtLoader implements androidx.media3.common.util.BitmapLoader {
+        // 按字节上限 16MB（LruCache 默认计条数：32 张 1024px 位图≈128MB 会耗尽堆）
+        private static final int ART_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+        private final android.util.LruCache<String, Bitmap> artCache =
+                new android.util.LruCache<String, Bitmap>(ART_CACHE_MAX_BYTES) {
+                    @Override
+                    protected int sizeOf(String key, Bitmap value) {
+                        return value == null ? 1 : value.getByteCount();
+                    }
+                };
+
+        @Override
+        public com.google.common.util.concurrent.ListenableFuture<Bitmap> decodeBitmap(byte[] data) {
+            return com.google.common.util.concurrent.Futures.immediateFuture(decodeScaled(data));
+        }
+
+        @Override
+        public com.google.common.util.concurrent.ListenableFuture<Bitmap> loadBitmap(Uri uri) {
+            Bitmap hit = artCache.get(uri.toString());
+            if (hit != null) {
+                return com.google.common.util.concurrent.Futures.immediateFuture(hit);
+            }
+            String scheme = uri.getScheme();
+            if (!"content".equals(scheme) && !"file".equals(scheme)) {
+                return com.google.common.util.concurrent.Futures.immediateFailedFuture(
+                        new UnsupportedOperationException("not a local uri"));
+            }
+            final com.google.common.util.concurrent.SettableFuture<Bitmap> future =
+                    com.google.common.util.concurrent.SettableFuture.create();
+            coverExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap bmp = null;
+                    MediaMetadataRetriever mmr = null;
+                    try {
+                        mmr = new MediaMetadataRetriever();
+                        mmr.setDataSource(MusicService.this, uri);
+                        bmp = decodeScaled(mmr.getEmbeddedPicture());
+                    } catch (Exception ignored) {
+                        bmp = null;
+                    } finally {
+                        if (mmr != null) {
+                            try {
+                                mmr.release();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    if (bmp != null) {
+                        // null（无内嵌图）不缓存：留待将来文件补上图后能重试
+                        artCache.put(uri.toString(), bmp);
+                    }
+                    future.set(bmp);
+                }
+            });
+            return future;
+        }
+
+        @Override
+        public boolean supportsMimeType(String mimeType) {
+            return mimeType != null && (mimeType.startsWith("image/")
+                    || mimeType.startsWith("audio/"));
+        }
+
+        /** 内嵌图降采样解码（目标 1024，同服务内既有提取口径） */
+        private Bitmap decodeScaled(byte[] data) {
+            if (data == null) {
+                return null;
+            }
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, o);
+                o.inSampleSize = CoverLoader.computeInSampleSize(
+                        o.outWidth, o.outHeight, 1024);
+                o.inJustDecodeBounds = false;
+                return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+    }
+
+    /** 面板/媒体卡的模式/红心按钮（会话层）。
+     *  通路（media3 1.11.1 字节码实证）：HyperOS/Android 13+ 媒体卡从
+     *  PlaybackStateCompat customActions 渲染；该通道唯一稳定数据源是
+     *  setMediaButtonPreferences——stub 将 preferences 派生成 customLayout，
+     *  再由 createPlaybackStateCompat 直转 CustomAction[action, name,
+     *  iconResId]，派生对 commandCode==0 的自定义 action 按钮原样保留
+     *  （不换成包装串，onCustomCommand 照常收到原 action）；且该 API
+     *  末尾会立即重发 PlaybackState（点按后图标即时刷新）。
+     *  教训：只走 setCustomLayout 不行——写入值会被 update 无条件用
+     *  preferences 派生结果覆盖，preferences 空 → 派生空 → customActions
+     *  永远为空。
+     *  槽位铁律：必须 SLOT_OVERFLOW(6)。占 SLOT_BACK/FORWARD(2/3) 会
+     *  mask 掉标准上一首/下一首（“只剩暂停”案）；BACK/FORWARD_SECONDARY(4/5)
+     *  派生时被直接忽略（“按钮消失”案）。
+     *  前置条件：onConnect 已 setAvailableSessionCommands 授权两个 action，
+     *  否则 copyWithUnavailableButtonsDisabled 会把按钮禁用后剔除 */
+    private void refreshMediaButtonPreferences() {
+        if (mediaSession == null) {
+            return;
+        }
+        CommandButton mode = new CommandButton.Builder()
+                .setDisplayName(playModeLabel())
+                .setSessionCommand(new SessionCommand(ACTION_CYCLE_PLAY_MODE, Bundle.EMPTY))
+                .setCustomIconResId(modeIconRes())
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build();
+        CommandButton like = new CommandButton.Builder()
+                .setDisplayName("我喜欢")
+                .setSessionCommand(new SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY))
+                .setCustomIconResId(isCurrentLiked()
+                        ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like)
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build();
+        mediaSession.setMediaButtonPreferences(ImmutableList.of(mode, like));
     }
 
     /** 拔耳机/断蓝牙时立即暂停，避免音乐从扬声器外放 */
@@ -398,7 +802,8 @@ public class MusicService extends Service {
             @Override
             public void onReceive(Context context, Intent intent) {
                 if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
-                        && player.isPlaying()) {
+                        && isUiPlaying()) {
+                    // 缓冲中拔耳机也要停：意图为播，缓冲完就会外放
                     pause();
                 }
             }
@@ -411,7 +816,10 @@ public class MusicService extends Service {
 
     /** 播放前请求焦点；拿不到就不出声（避免与他 App 双声齐鸣）
      *  「与其他应用同时播放」开启时跳过焦点协议：不请求（不打断别人），
-     *  若此前物理持有焦点也顺手释放；hasFocus 仅作“允许出声”旗使用 */
+     *  若此前物理持有焦点也顺手释放；hasFocus 仅作“允许出声”旗使用。
+     *  suppress：API<26 分支只能用旧式 requestAudioFocus(listener,...)
+     *  （AudioFocusRequest 为 26+ 专属），minSdk 24 必然通路，非可替代 */
+    @SuppressWarnings("deprecation")
     private boolean requestFocus() {
         if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_MIX_AUDIO, false)) {
             freePhysicalFocus(); // 释放真实持有的焦点，还给他应用
@@ -432,13 +840,13 @@ public class MusicService extends Service {
                         // 其他 App 长期占用：完全停播并释放焦点
                         pausedByFocusLoss = false;
                         hasFocus = false;
-                        if (player.isPlaying()) {
+                        if (isUiPlaying()) {
                             pause();
                         }
                         break;
                     case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                         // 来电等短暂丢失：暂停并标记，焦点回来续播
-                        if (player.isPlaying()) {
+                        if (isUiPlaying()) {
                             pausedByFocusLoss = true;
                             pause();
                         }
@@ -480,7 +888,9 @@ public class MusicService extends Service {
         return hasFocus;
     }
 
-    /** 仅物理释放焦点（不动 hasFocus 逻辑旗）：mix 模式开启/切换时还回焦点用 */
+    /** 仅物理释放焦点（不动 hasFocus 逻辑旗）：mix 模式开启/切换时还回焦点用。
+     *  suppress：同 requestFocus，API<26 无 AudioFocusRequest 可用 */
+    @SuppressWarnings("deprecation")
     private void freePhysicalFocus() {
         if (audioManager == null || !hasFocus) {
             return;
@@ -492,7 +902,9 @@ public class MusicService extends Service {
         }
     }
 
-    /** 停止播放/服务销毁时释放焦点 */
+    /** 停止播放/服务销毁时释放焦点。
+     *  suppress：同 requestFocus，API<26 分支的 abandonAudioFocus 是唯一通路 */
+    @SuppressWarnings("deprecation")
     private void abandonFocus() {
         if (audioManager == null) {
             return;
@@ -506,15 +918,26 @@ public class MusicService extends Service {
         pausedByFocusLoss = false;
     }
 
+    /** 子类接管通知（官方协议：override 本方法且不调 super，框架检测到
+     *  defaultMethodCalled=false 后所有异步通知路径不再触碰）——通知完全
+     *  自管：复刻旧版行为（出声即挂前台、暂停保留通知、点关闭才撤）。
+     *  框架自管的问题：刷新入口 onUpdateNotification(session,boolean) 为
+     *  空操作；其异步 startForeground 在 App 退后台后触发
+     *  ForegroundServiceStartNotAllowedException 时直接齐报静默丢弃（首播
+     *  缓冲间点 Home 的间歇性丢通知根源） */
+    @Override
+    public void onUpdateNotification(MediaSession session) {
+        // 空实现：接管声明，不做任何事
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        // 防 startForegroundService 5 秒超时：任何形式启动先挂前台通知，再分发动作。
-        // （当前 App 均通过 startService 启动，此行是未来改为后台触发的安全网）
-        if (Build.VERSION.SDK_INT >= 29 && !inForeground && intent != null
-                && intent.getAction() != null) {
-            startForegroundOnce();
+        // media3 框架自己的控制 intent（媒体按钮路由）交回框架处理
+        if (intent != null && intent.getAction() != null
+                && intent.getAction().startsWith("androidx.media3.session")) {
+            return super.onStartCommand(intent, flags, startId);
         }
-        // 前台安全网之后的动作分发（通知栏按钮以 action 形式发回本服务）
+        // 其余为页面/通知 PendingIntent 发回的自定义动作（原路径不变）
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
             if (ACTION_PLAY_PAUSE.equals(action)) {
@@ -533,6 +956,12 @@ public class MusicService extends Service {
                 // 通知栏“我喜欢”：加/移出默认歌单（通知与媒体面板红心刷新、
                 // 页面状态同步均已统一收进 toggleLikeCurrent）
                 toggleLikeCurrent();
+            } else if (ACTION_VIDEO_PAUSE.equals(action)) {
+                // 视频页起播请求：仅当音乐正在播时切换为暂停（播放中的 playPause
+                    // 即暂停；未播时不动作，确保不会把暂停中的音乐误启动）
+                if (isUiPlaying()) {
+                    playPause();
+                }
             } else if (ACTION_RESCAN.equals(action)) {
                 int minSec = intent.getIntExtra(EXTRA_MIN_DURATION_SEC, -1);
                 if (minSec >= 0) {
@@ -549,7 +978,21 @@ public class MusicService extends Service {
     }
 
     @Override
+    public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
+        return mediaSession;
+    }
+
+    /** 双分发：media3 控制器与 legacy MediaBrowserCompat（含
+     *  android.media.browse.MediaBrowserService——旧车机/Wear/系统浏览，
+     *  误交 LocalBinder 会让调用方 cast 崩溃）绑定走框架，
+     *  页面绑定（无 action）走 LocalBinder */
+    @Override
     public IBinder onBind(Intent intent) {
+        if (intent != null && intent.getAction() != null
+                && (intent.getAction().startsWith("androidx.media3.session")
+                || "android.media.browse.MediaBrowserService".equals(intent.getAction()))) {
+            return super.onBind(intent);
+        }
         return binder;
     }
 
@@ -600,10 +1043,10 @@ public class MusicService extends Service {
         }
         LocalMusicBean musicBean = musicList.get(position);
         try {
-            player.reset();
-            setDataSource(musicBean);
-            player.prepare(); // 预装载并停在 0ms，不 start
-        } catch (IOException e) {
+            player.stop();
+            setMediaItem(musicBean);
+            player.prepare(); // 预装载并停在 0ms，不 play
+        } catch (Exception e) {
             e.printStackTrace();
             return;
         }
@@ -613,19 +1056,30 @@ public class MusicService extends Service {
         extractCoverAsync(musicBean);
         // 状态栏歌词：恢复的曲目同样预载歌词时间轴，否则恢复后首次点播放整首无悬浮词
         loadLrcAsync(musicBean);
-        updateSessionMetadata();
-        updateSessionPlaybackState();
         notifyTrackChanged();
         notifyPlaybackChanged();
     }
 
-    /** 统一数据源入口：优先 uri（content://），无 uri 时退回文件路径 */
-    private void setDataSource(LocalMusicBean bean) throws IOException {
-        if (bean.getUri() != null) {
-            player.setDataSource(this, android.net.Uri.parse(bean.getUri()));
-        } else {
-            player.setDataSource(bean.getPath());
-        }
+    /** 统一数据源入口（ExoPlayer 版）：uri 优先，无 uri 退回文件路径；
+     *  元数据（标题/歌手/专辑/时长）随 MediaItem 进会话（锁屏/面板显示），
+     *  封面走 artworkUri→EmbeddedArtLoader（异步、缓存、不动播放中条目） */
+    private void setMediaItem(LocalMusicBean bean) {
+        String key = bean.getStableKey();
+        Uri uri = bean.getUri() != null
+                ? Uri.parse(bean.getUri())
+                : Uri.fromFile(new java.io.File(bean.getPath()));
+        MediaMetadata md = new MediaMetadata.Builder()
+                .setTitle(bean.getSong())
+                .setArtist(bean.getSinger())
+                .setAlbumTitle(bean.getAlbum())
+                .setDurationMs(parseDurationToMillis(bean.getDuration()))
+                .setArtworkUri(uri)
+                .build();
+        player.setMediaItem(new MediaItem.Builder()
+                .setMediaId(key == null ? bean.getPath() : key)
+                .setUri(uri)
+                .setMediaMetadata(md)
+                .build());
     }
 
     private void saveLastTrack(LocalMusicBean bean) {
@@ -934,11 +1388,10 @@ public class MusicService extends Service {
         if (playQueue != null) {
             relinkQueueAfterRescan();
         }
-        if (newPos == -1 && player.isPlaying()) {
+        if (newPos == -1 && isUiPlaying()) {
             // 正在播放的曲目不在新列表中，停止播放
             player.pause();
             pausePositionInSong = 0;
-            updateSessionPlaybackState();
             updateNotification();
             notifyPlaybackChanged();
         }
@@ -1057,14 +1510,13 @@ public class MusicService extends Service {
         if (bean == currentTrackOrNull()) {
             if (playQueue.isEmpty()) {
                 // 队列清空：停播但不销毁服务（面板仍在交互，防 binder 失效崩溃）
-                if (player.isPlaying()) {
-                    player.pause();
+                if (isUiPlaying()) {
+                    pause();
                 }
                 pausePositionInSong = 0;
                 abandonFocus();
                 currentPlayPosition = -1;
                 queueIndex = -1;
-                updateSessionPlaybackState();
                 updateNotification();
                 notifyPlaybackChanged();
                 notifyTrackChanged();
@@ -1185,13 +1637,10 @@ public class MusicService extends Service {
     }
 
     /** 播放指定曲目（队列为推进基准：next/previous 沿 playQueue 走）。
-     *  播放失败（同步 prepare 抛 IOException，不触发 onError）自动跳下一首：
-     *  连续失败达上限（防全坏队列/单曲循环无限重试）则停下并同步 UI 为暂停态 */
+     *  失败自动跳下一首（连续达上限停下并同步 UI 为暂停态） */
     private void playBean(LocalMusicBean musicBean) {
         try {
-            // reset 可在任何状态下调用，杜绝旧代码 pause/seekTo/stop 组合越权操作的问题
-            player.reset();
-            setDataSource(musicBean);
+            setMediaItem(musicBean);
             player.prepare();
             // 拿不到音频焦点就不出声（他 App 独占/通话中）
             if (!requestFocus()) {
@@ -1199,11 +1648,11 @@ public class MusicService extends Service {
                 return;
             }
             locateInQueue(musicBean);
-            player.start();
+            player.play();
             playFailCount = 0; // 播起来了：连续失败计数清零
             // 进程可能被系统回收过：开关仍开则确保悬浮窗服务在跑
             ensureSbLrcService();
-        } catch (IOException e) {
+        } catch (Throwable e) {
             e.printStackTrace();
             Toast.makeText(this, "该文件无法播放", Toast.LENGTH_SHORT).show();
             onPlayFailed();
@@ -1215,15 +1664,13 @@ public class MusicService extends Service {
         // 状态栏歌词：切歌重置时间轴并异步解析新曲歌词
         resetLrcState();
         loadLrcAsync(musicBean);
-        // 切歌第一时问先清空封面：紧跟的 updateNotification 发出的是"无大图"版本，
+        // 切歌第一时问先清空封面：紧跟的 startForegroundOnce 发出的是"无大图"版本，
         // 杜绝部分 ROM 通知缓存沿用上一首大图（无封面歌曲尤其会永久沿用）；
         // 新封面提取完成后再回调补发带图通知
         currentCover = null;
         smallCover = null;
         startForegroundOnce();
         extractCoverAsync(musicBean);
-        updateSessionMetadata();
-        updateSessionPlaybackState();
         updateNotification();
         notifyTrackChanged();
         notifyPlaybackChanged();
@@ -1248,32 +1695,32 @@ public class MusicService extends Service {
         }
         // 队列基本全坏（或单曲循环卡死重试）：停住并同步全部状态
         playFailCount = 0;
-        updateSessionPlaybackState();
         updateNotification();
         notifyPlaybackChanged();
         sendSbLrcState(false, "");
     }
 
-    /** 播放/暂停切换（底栏播放按钮、通知栏中间按钮） */
+    /** 播放/暂停切换（底栏播放按钮、通知栏中间按钮）：按播控意图判定
+     *  （非 isPlaying，缓冲中点暂停也能停）；播完停在 ENDED 时点播放
+     *  =从头重播当前曲（resume 内处理） */
     public void playPause() {
         if (currentPlayPosition == -1) {
             // 没有选中要播放的音乐
             Toast.makeText(this, "请选择想要播放的音乐", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (player.isPlaying()) {
+        if (player.getPlayWhenReady()
+                && player.getPlaybackState() != Player.STATE_ENDED) {
             pause();
         } else {
             resume();
         }
     }
 
-    /** 启动/重启会话保活与歌词行进两个节拍（仅播放中生效，已排的会先清理防重复） */
+    /** 启动歌词行进节拍（仅播放中；通知进度已由 media3 自带外推，无需旧版 1s 保活回写） */
     private void scheduleSessionRefresh() {
-        mainHandler.removeCallbacks(sessionRefresh);
         mainHandler.removeCallbacks(lrcRefresh);
-        if (player != null && player.isPlaying()) {
-            mainHandler.postDelayed(sessionRefresh, SESSION_REFRESH_MS);
+        if (player != null && isUiPlaying()) {
             mainHandler.postDelayed(lrcRefresh, LRC_REFRESH_MS);
         }
     }
@@ -1309,7 +1756,7 @@ public class MusicService extends Service {
                         parseLrcRaw(raw);
                         // 解析完成立即同步当前句（不等节拍器下一拍，切歌秒显首句）；
                         // 以实际播放态定显隐，防“解析完成前用户已暂停”的竞态
-                        pushCurrentLrc(player != null && player.isPlaying());
+                        pushCurrentLrc(isUiPlaying());
                     }
                 });
             }
@@ -1438,12 +1885,11 @@ public class MusicService extends Service {
     }
 
     public void pause() {
-        if (player.isPlaying()) {
-            pausePositionInSong = player.getCurrentPosition();
+        // 播控意图为播即可暂停（缓冲中 isPlaying=false 但同样要能停）
+        if (player.getPlayWhenReady()) {
+            pausePositionInSong = (int) player.getCurrentPosition();
             player.pause();
-            mainHandler.removeCallbacks(sessionRefresh);
             mainHandler.removeCallbacks(lrcRefresh);
-            updateSessionPlaybackState();
             updateNotification();
             notifyPlaybackChanged();
             // 暂停：悬浮歌词隐藏
@@ -1455,20 +1901,24 @@ public class MusicService extends Service {
         if (currentPlayPosition == -1) {
             return;
         }
-        if (!player.isPlaying()) {
+        if (!player.getPlayWhenReady()) {
             // 焦点被其他 App 占用时不出声，等焦点回来（焦点监听会自动续播）
             if (!requestFocus()) {
                 pausedByFocusLoss = true;
                 return;
             }
+            // 顺序模式末尾停住后的重新起播：从头重播当前曲（同旧版按钮观感；
+            // ExoPlayer 播完停在 ENDED 末尾位置，不归零 play 会立即又 ENDED）
+            if (player.getPlaybackState() == Player.STATE_ENDED) {
+                pausePositionInSong = 0;
+                player.seekTo(0);
+            }
             if (pausePositionInSong > 0) {
                 player.seekTo(pausePositionInSong);
             }
-            player.start();
+            player.play();
             pausePositionInSong = 0;
-            // 冷启动恢复的曲目首次出声时才挂前台通知
-            startForegroundOnce();
-            updateSessionPlaybackState();
+            startForegroundOnce(); // 冷启动恢复的曲目首次出声时才挂前台通知
             updateNotification();
             notifyPlaybackChanged();
             scheduleSessionRefresh();
@@ -1559,8 +2009,8 @@ public class MusicService extends Service {
     }
 
     /** 循环切换：顺序→列表循环→单曲循环→随机→顺序，持久化并通知 UI。
-     *  末尾统一刷新媒体会话与通知：通知 actions 图标随模式，HyperOS 控制中心
-     *  面板图标随 PlaybackState custom actions，两条通路任何入口都覆盖 */
+     *  末尾统一刷新媒体面板按钮（mediaButtonPreferences 图标随模式）与
+     *  通知（actions 图标随模式），两条通路任何入口都覆盖 */
     public void cyclePlayMode() {
         playMode = (playMode + 1) % 4;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
@@ -1568,7 +2018,7 @@ public class MusicService extends Service {
         for (OnStateChangedListener l : uiListeners) {
             l.onPlayModeChanged(playMode);
         }
-        updateSessionPlaybackState();
+        refreshMediaButtonPreferences();
         updateNotification();
     }
 
@@ -1591,7 +2041,7 @@ public class MusicService extends Service {
             Toast.makeText(this, "已加入「我喜欢的音乐」", Toast.LENGTH_SHORT).show();
         }
         notifyTrackChanged(); // 页面红心同步（播放页 updateTrackInfo→updateLikeIcon）
-        updateSessionPlaybackState(); // HyperOS 媒体面板红心图标随收藏态
+        refreshMediaButtonPreferences(); // HyperOS 媒体面板红心图标随收藏态
         updateNotification();
     }
 
@@ -1643,9 +2093,10 @@ public class MusicService extends Service {
 
     /** 彻底停止（通知栏关闭按钮）：停播、释放焦点、撤下通知、结束服务 */
     public void stopPlayback() {
-        if (player.isPlaying()) {
+        if (isUiPlaying()) {
             player.pause();
         }
+        player.stop();
         pausePositionInSong = 0;
         abandonFocus();
         notifyPlaybackChanged();
@@ -1658,8 +2109,24 @@ public class MusicService extends Service {
         stopSelf();
     }
 
+    /** UI 观感的播放态：播控意图为播且非 IDLE/ENDED（含缓冲中）。
+     *  ExoPlayer 的 isPlaying() 仅在 READY 且实际出声时为 true——首次
+     *  setMediaItem 后的 BUFFERING 期间为 false；旧 MediaPlayer.start()
+     *  后立即 true。若 UI 回调/歌词节拍/通知图标用它判断，切歌首屏会
+     *  误判为“暂停”（按钮不变、黑胶不转、状态栏歌词不推的根因） */
+    private boolean isUiPlaying() {
+        if (player == null) {
+            return false;
+        }
+        int st = player.getPlaybackState();
+        if (st == Player.STATE_IDLE || st == Player.STATE_ENDED) {
+            return false;
+        }
+        return player.getPlayWhenReady();
+    }
+
     public boolean isPlaying() {
-        return player.isPlaying();
+        return isUiPlaying();
     }
 
     public int getCurrentPlayPosition() {
@@ -1670,16 +2137,21 @@ public class MusicService extends Service {
 
     public int getSongPosition() {
         try {
-            return player.getCurrentPosition();
-        } catch (IllegalStateException e) {
+            long p = player.getCurrentPosition();
+            return p < 0 ? 0 : (int) Math.min(p, Integer.MAX_VALUE);
+        } catch (Exception e) {
             return 0;
         }
     }
 
     public int getSongDuration() {
         try {
-            return player.getDuration();
-        } catch (IllegalStateException e) {
+            long d = player.getDuration();
+            if (d < 0 || d > Integer.MAX_VALUE) {
+                return 0; // 未就绪（TIME_UNSET）或直播流：同旧版兜底 0
+            }
+            return (int) d;
+        } catch (Exception e) {
             return 0;
         }
     }
@@ -1690,12 +2162,11 @@ public class MusicService extends Service {
         }
         try {
             // 暂停状态下拖动进度时同步记忆点，恢复播放时从新位置继续
-            if (!player.isPlaying() && pausePositionInSong > 0) {
+            if (!isUiPlaying() && pausePositionInSong > 0) {
                 pausePositionInSong = msec;
             }
             player.seekTo(msec);
-            updateSessionPlaybackState();
-        } catch (IllegalStateException ignored) {
+        } catch (Exception ignored) {
         }
     }
 
@@ -1753,8 +2224,7 @@ public class MusicService extends Service {
                         if (current == null || !current.getStableKey().equals(bean.getStableKey())) {
                             return;
                         }
-                        // 上一首缩图待回收（仅服务持有；旧通知在 notify() 内已同步
-                        // parcel 给系统进程，回收后不影响已发的通知）
+                        // 上一首缩图待回收
                         final Bitmap prevSmall = smallCover;
                         currentCover = result;
                         // 通知缩图同步重建（无封面置 null 走 App 图标占位）：
@@ -1767,14 +2237,13 @@ public class MusicService extends Service {
                         } else {
                             smallCover = null;
                         }
-                        // 封面就绪后同步 MediaSession metadata（锁屏/系统媒体控制从 session 取图），
-                        // 再补发带图通知
-                        updateSessionMetadata();
+                        // 通知缩图等 UI 层资源就绪即回调页面；
+                        // 会话封面（锁屏/面板）已走 EmbeddedArtLoader 自异步
                         for (OnStateChangedListener l : uiListeners) {
                             l.onCoverLoaded(result);
                         }
                         if (inForeground) {
-                            updateNotification();
+                            updateNotification(); // 补发带图大图标通知
                         }
                         // 切歌回收（上首资源：可显式回收的立即回收，其余垃圾
                         // 通过延迟 GC 请求归还——见 trackSwitchGc 注释）。
@@ -1799,21 +2268,33 @@ public class MusicService extends Service {
         return null;
     }
 
-    // ==================== MediaSession 状态 ====================
+    // ==================== 通知（自管：复刻迁移前行为） ====================
 
-    private void updateSessionMetadata() {
-        LocalMusicBean bean = getCurrentTrack();
-        MediaMetadataCompat.Builder mb = new MediaMetadataCompat.Builder();
-        if (bean != null) {
-            mb.putString(MediaMetadataCompat.METADATA_KEY_TITLE, bean.getSong());
-            mb.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, bean.getSinger());
-            mb.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, bean.getAlbum());
-            mb.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, parseDurationToMillis(bean.getDuration()));
-            // 封面必须每次都写入（无真实封面时用占位图顶）：metadata 缺封面字段时
-            // 系统媒体控制会沿用上一首的图，这是"切歌沿用旧封面"的真正根因
-            mb.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, getPlaceholderCoverIfNull(currentCover));
+    private void startForegroundOnce() {
+        if (!inForeground) {
+            // Android 14+（API 34）必须使用带 foregroundServiceType 的重载，
+            // 否则抛 MissingForegroundServiceTypeException；类型与 Manifest 的
+            // android:foregroundServiceType="mediaPlayback" 对应。
+            // 出声即同步挂（非框架异步路径）：首播缓冲间不因 App 退后台
+            // 触发 ForegroundServiceStartNotAllowedException 而丢通知
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, buildNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification());
+            }
+            inForeground = true;
         }
-        session.setMetadata(mb.build());
+    }
+
+    private void updateNotification() {
+        if (!inForeground) {
+            return;
+        }
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, buildNotification());
+        }
     }
 
     /** 占位封面懒加载：App 图标（mipmap/music）解码一次永久缓存 */
@@ -1825,29 +2306,6 @@ public class MusicService extends Service {
             placeholderCover = BitmapFactory.decodeResource(getResources(), R.mipmap.music);
         }
         return placeholderCover;
-    }
-
-    private void updateSessionPlaybackState() {
-        PlaybackStateCompat.Builder sb = new PlaybackStateCompat.Builder();
-        sb.setActions(PlaybackStateCompat.ACTION_PLAY
-                | PlaybackStateCompat.ACTION_PAUSE
-                | PlaybackStateCompat.ACTION_PLAY_PAUSE
-                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-                | PlaybackStateCompat.ACTION_STOP);
-        // 自定义按钮走 PlaybackState：HyperOS 控制中心媒体面板从这里取
-        // 我喜欢/播放方式（不读通知 actions）；下拉通知仍用通知 actions，两路并存。
-        // 顺序与通知一致（播放方式→我喜欢）：面板显示为左播放方式、右我喜欢
-        sb.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                ACTION_CYCLE_PLAY_MODE, playModeLabel(), modeIconRes())
-                .build());
-        sb.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
-                ACTION_TOGGLE_LIKE, "我喜欢",
-                isCurrentLiked() ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like)
-                .build());
-        int state = player.isPlaying() ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
-        sb.setState(state, player.getCurrentPosition(), 1.0f);
-        session.setPlaybackState(sb.build());
     }
 
     private long parseDurationToMillis(String duration) {
@@ -1880,36 +2338,11 @@ public class MusicService extends Service {
         }
     }
 
-    private void startForegroundOnce() {
-        if (!inForeground) {
-            // Android 14+（API 34）必须使用带 foregroundServiceType 的重载，
-            // 否则抛 MissingForegroundServiceTypeException；类型与 Manifest 的
-            // android:foregroundServiceType="mediaPlayback" 对应
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, buildNotification(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFICATION_ID, buildNotification());
-            }
-            inForeground = true;
-        }
-    }
-
-    private void updateNotification() {
-        if (!inForeground) {
-            return;
-        }
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.notify(NOTIFICATION_ID, buildNotification());
-        }
-    }
-
     private Notification buildNotification() {
         LocalMusicBean bean = getCurrentTrack();
         String song = bean == null ? "" : bean.getSong();
         String singer = bean == null ? "" : bean.getSinger();
-        boolean playing = player.isPlaying();
+        boolean playing = isUiPlaying(); // 含缓冲中：切歌首屏图标就位
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_music)
@@ -1930,8 +2363,9 @@ public class MusicService extends Service {
                 .addAction(isCurrentLiked() ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like,
                         "我喜欢", buildActionIntent(ACTION_TOGGLE_LIKE, 5))
                 .addAction(R.drawable.ic_notif_close, "关闭", buildActionIntent(ACTION_STOP, 4))
-                .setStyle(new MediaStyle()
-                        .setMediaSession(session.getSessionToken())
+                // media3 版 MediaStyle（NotificationCompat.Style 子类）：会话挂接
+                // 改由 mediaSession 提供，紧凑视图其余语义不变
+                .setStyle(new MediaStyleNotificationHelper.MediaStyle(mediaSession)
                         // 紧凑视图显示 上一首/播放暂停/下一首 三个按钮；
                         // 通知展开/系统媒体控制卡补出 播放方式+我喜欢（前 5 action）
                         .setShowActionsInCompactView(0, 1, 2));
@@ -1944,12 +2378,25 @@ public class MusicService extends Service {
 
     private PendingIntent buildContentIntent() {
         // 点通知直达播放页（曾为 MainActivity）。任务不存在：NEW_TASK 新建主任务栈并推入
-        // 播放页（返回键回主页——NowPlayingActivity 回退兜底 startActivity(MainActivity)）；
+        // 播放页（返回键回主页——NowPlayingActivity 回退兑底 startActivity(MainActivity)）；
         // 任务已在：把本任务提到前台，播放页入栈顶（其上的旧页自然压回返回栈）
         Intent intent = new Intent(this, NowPlayingActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(this, 1, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** 视频通知落地页：回视频播放页。与音乐页不同，不能重建——视频
+     *  player/队列/缩放状态全在 Activity 手里，新建第二实例会打断旧页
+     *  并冷启动重播；REORDER_TO_FRONT 保证实例存在时原样提到栈顶（不
+     *  重走 onCreate），不存在时退化为普通启动（通知只在视频页存活期间
+     *  存在，后一情形仅为异常路径兑底） */
+    private PendingIntent buildVideoContentIntent() {
+        Intent intent = new Intent(this, VideoPlayerActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        return PendingIntent.getActivity(this, 7, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -1980,7 +2427,7 @@ public class MusicService extends Service {
 
     private void notifyPlaybackChanged() {
         for (OnStateChangedListener l : uiListeners) {
-            l.onPlaybackChanged(player.isPlaying());
+            l.onPlaybackChanged(isUiPlaying());
         }
     }
 
@@ -1995,11 +2442,18 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         serviceAlive = false;
+        // 视频会话兜底释放（视频页正常退出走 closeVideoSession，防异常路径泄漏）
+        if (videoSession != null) {
+            try {
+                videoSession.release();
+            } catch (Throwable ignored) {
+            }
+            videoSession = null;
+        }
         if (smallCover != null) {
             smallCover.recycle();
             smallCover = null;
         }
-        mainHandler.removeCallbacks(sessionRefresh);
         mainHandler.removeCallbacks(lrcRefresh);
         lrcExecutor.shutdown();
         try {
@@ -2019,9 +2473,16 @@ public class MusicService extends Service {
             unregisterReceiver(sbLrcQueryReceiver);
         } catch (Exception ignored) {
         }
-        if (session != null) {
-            session.release();
-            session = null;
+        if (mediaButtonAuthFuture != null) {
+            try {
+                MediaController.releaseFuture(mediaButtonAuthFuture);
+            } catch (Throwable ignored) {
+            }
+            mediaButtonAuthFuture = null;
+        }
+        if (mediaSession != null) {
+            mediaSession.release();
+            mediaSession = null;
         }
         if (player != null) {
             player.release();

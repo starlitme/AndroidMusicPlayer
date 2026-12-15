@@ -5,6 +5,10 @@
     <!-- 存储权限按系统版本分层：Android 13+ 用 READ_MEDIA_AUDIO，
          Android 10-12 用 READ_EXTERNAL_STORAGE，Android 9 及以下读写都申请 -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <!-- 片库（视频页开关打开后）：Android 13+ 读视频，10-12 复用读存储；
+         Android 14+ 部分授权（用户在授权框选「选择照片和视频」，仅能看到选中的） -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
     <uses-permission
             android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -87,6 +91,55 @@
         <activity
                 android:name=".SettingsActivity"
                 android:exported="false"/>
+
+        <!-- 视频播放页：横竖屏由代码按视频宽高比请求，configChanges 免重建不中断播放；
+             exported 接收外部「打开方式」与在线视频流（X 浏览器等）：
+             - content/file uri + video/* mime：文件管理器本地视频
+             - http/https + video/* mime（BROWSABLE）：浏览器带类型的在线流
+             - http/https + 常见视频后缀（BROWSABLE）：纯 URL 直链（无 type 场景）。
+             MediaPlayer 原生支持 http 渐进式直链（mp4 等），m3u8(HLS) 不支持 -->
+        <activity
+                android:name=".VideoPlayerActivity"
+                android:exported="true"
+                android:supportsPictureInPicture="true"
+                android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.DEFAULT"/>
+
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+                <data android:pathPattern=".*\\.mp4"/>
+                <data android:pathPattern=".*\\.mkv"/>
+                <data android:pathPattern=".*\\.webm"/>
+                <data android:pathPattern=".*\\.avi"/>
+                <data android:pathPattern=".*\\.mov"/>
+                <data android:pathPattern=".*\\.flv"/>
+                <data android:pathPattern=".*\\.ts"/>
+                <data android:pathPattern=".*\\.3gp"/>
+            </intent-filter>
+        </activity>
 
         <service
                 android:name=".MusicService"

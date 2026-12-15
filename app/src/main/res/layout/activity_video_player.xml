@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 视频播放页（官方 PlayerView 版）：
+     - 渲染与控制条：androidx.media3.ui.PlayerView（texture_view 模式，fit 适配），
+       官方管：播放/暂停/上下个/进度条/时长/缓冲转圈/自动显隐/播放中不熄屏；
+       快退/快进按钮关闭（对齐本页原按钮集合）
+     - 顶部：返回 + 标题（官方控制条无此部件，自研保留；跟随控制条显隐联动，
+       竖屏透明顶距 Java 动态=状态栏高+12dp，横屏半透明黑清顶距）
+     - 手势层（video_touch 全屏覆盖；控制条显示时让位为 GONE 由控制器接管）：
+       单击=控制条显隐 / 双击=播放暂停 / 长按=3倍速快进（抬手恢复）/
+       未放大时左半区上下滑=亮度、右半区上下滑=音量（tip 胶囊提示）/
+       双指缩放 0.5x~3x、放大后单指平移（setTransform 叠加在 PlayerView
+       内部 TextureView 上；官方渲染不做矩阵变换，无冲突）
+     - 纯黑底；竖横屏同样沉浸（状态栏/导航栏隐藏，粘性） -->
+<FrameLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000">
+
+    <!-- 官方播放器视图：surface 用 texture_view（手势缩放需要 TextureView 变换）；
+         resize_mode=fill：surface 保持全屏（官方 fit 容器会把 view 缩到视频
+         显示区，放大变换超出 view 边界会被裁剪——fill 下 fit 完全由
+         applyMatrix 的矩阵负责，缩放平移不被裁）；auto_show=false：控制条由
+         手势层单击控制显隐；hide_on_touch：点空白即隐；controller_layout_id
+         =video_controller（上下个换 wyy 图标、加横竖屏切换按钮）；
+         快退/快进按钮开启（官方 -10s/+10s） -->
+    <androidx.media3.ui.PlayerView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:id="@+id/video_pv"
+            app:surface_type="texture_view"
+            app:use_controller="true"
+            app:auto_show="false"
+            app:hide_on_touch="true"
+            app:show_buffering="when_playing"
+            app:resize_mode="fill"
+            app:controller_layout_id="@layout/video_controller"
+            app:show_rewind_button="true"
+            app:show_fastforward_button="true"/>
+
+    <!-- 手势层：控制条隐藏时全屏接管触摸（显隐由 controller 联动回调切） -->
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:id="@+id/video_touch"/>
+
+    <!-- 手势提示浮层：居中（亮度/音量百分比、3倍速提示；非点击不拦截） -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:paddingLeft="20dp"
+            android:paddingRight="20dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"
+            android:background="@drawable/gesture_tip_bg"
+            android:visibility="gone"
+            android:id="@+id/video_tip"/>
+
+    <!-- 顶部：返回 + 标题（官方无此部件自研保留；显隐随控制条，Java 联动）；
+         返回键 24dp 与音乐播放页同规格 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="8dp"
+            android:paddingRight="16dp"
+            android:id="@+id/video_top_bar">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="12dp"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/white"
+                android:contentDescription="@null"
+                android:id="@+id/video_back"/>
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"
+                android:id="@+id/video_title"/>
+    </LinearLayout>
+</FrameLayout>

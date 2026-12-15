@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 视频控制条（拷贝官方 exo_player_control_view.xml 定制）：
+     - 中心组：上一个/下一个/播放暂停均为自研 wyy 图标（42dp 光学平移 ±4.25dp、
+       58dp 平移 -2.5dp，音乐播放页同规格；循环队列逻辑 Java 绑定——官方按钮
+       在单条队列下会被禁用，不符合本页行为；播放暂停换自研后图标切换也由
+       Java 绑定，onPlayWhenReadyChanged 驱动）；快退/快进保留官方接线（-10s/+10s）
+     - 底部右侧：画质/画面尺寸/小窗（MDI 图标，三钮放 basic 前缀位）、
+       字幕（官方按钮，官方接线）、音轨（官方 exo_audio_track，官方图标+菜单，
+       官方自动接线，零 Java）、设置（官方）、横竖屏切换（Java 绑定）。
+       竖屏挤不下：官方溢出折叠自动折 basic 前缀三钮进 exo_extra_controls
+       （官方 onLayoutWidthChanged 按宽度自动搬钮，展开/收起/横滑官方动画
+       托管，零 Java 干预），横屏自动搬回
+     - 底部时间条：DefaultTimeBar 官方进度条（替代 placeholder），自定义配色
+       为网易云红（played/scrubber），缓冲水位浅白——对齐旧版视觉
+     - 底部左侧：当前/总时长（官方） -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+       xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <View android:id="@id/exo_controls_background"
+          android:layout_width="0dp"
+          android:layout_height="0dp"
+          android:background="@color/exo_black_opacity_60"/>
+
+    <FrameLayout android:id="@id/exo_bottom_bar"
+                 android:layout_width="match_parent"
+                 android:layout_height="@dimen/exo_styled_bottom_bar_height"
+                 android:layout_marginTop="@dimen/exo_styled_bottom_bar_margin_top"
+                 android:layout_gravity="bottom"
+                 android:background="@color/exo_bottom_bar_background"
+                 android:layoutDirection="ltr">
+
+        <LinearLayout android:id="@id/exo_time"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:paddingStart="@dimen/exo_styled_bottom_bar_time_padding"
+                      android:paddingEnd="@dimen/exo_styled_bottom_bar_time_padding"
+                      android:paddingLeft="@dimen/exo_styled_bottom_bar_time_padding"
+                      android:paddingRight="@dimen/exo_styled_bottom_bar_time_padding"
+                      android:layout_gravity="center_vertical|start"
+                      android:layoutDirection="ltr"
+                      android:importantForAccessibility="noHideDescendants">
+
+            <TextView android:id="@id/exo_position"
+                      style="@style/ExoStyledControls.TimeText.Position"/>
+
+            <TextView
+                    style="@style/ExoStyledControls.TimeText.Separator"/>
+
+            <TextView android:id="@id/exo_duration"
+                      style="@style/ExoStyledControls.TimeText.Duration"/>
+
+        </LinearLayout>
+
+        <LinearLayout android:id="@id/exo_basic_controls"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_gravity="center_vertical|end"
+                      android:layoutDirection="ltr">
+
+            <!-- 自研三钮放在 basic 前缀位（官方溢出机制的折叠顺位）：
+                 官方 onLayoutWidthChanged 在放不下时把 basic 前缀按钮自动
+                 挪进 exo_extra_controls（溢出行，插在收起钮之前）、变宽时
+                 自动搬回——竖屏折叠/横屏展开全自动，无需任何 Java 干预
+                 （手动 reparent 会与官方机制互踩：折叠钮错位/点击失灵
+                 均源于此，教训） -->
+            <ImageButton android:id="@+id/video_ctrl_fitmode"
+                         style="@style/ExoStyledControls.Button.Bottom.Settings"
+                         android:src="@drawable/ic_mdi_aspect_ratio"
+                         android:contentDescription="@null"/>
+
+            <ImageButton android:id="@+id/video_ctrl_quality"
+                         style="@style/ExoStyledControls.Button.Bottom.Settings"
+                         android:src="@drawable/ic_mdi_quality_high"
+                         android:contentDescription="@null"/>
+
+            <ImageButton android:id="@+id/video_ctrl_pip"
+                         style="@style/ExoStyledControls.Button.Bottom.Settings"
+                         android:src="@drawable/ic_mdi_pip"
+                         android:contentDescription="@null"/>
+
+            <ImageButton android:id="@id/exo_subtitle"
+                         style="@style/ExoStyledControls.Button.Bottom.CC"/>
+
+            <!-- 音轨：官方按钮（media3 1.11）——官方 id + 官方 style（style
+                 自带官方 exo_ic_audiotrack 图标），点击弹官方音轨选择菜单，
+                 多音轨时自动可见 -->
+            <ImageButton android:id="@id/exo_audio_track"
+                         style="@style/ExoStyledControls.Button.Bottom.AudioTrack"/>
+
+            <ImageButton android:id="@id/exo_settings"
+                         style="@style/ExoStyledControls.Button.Bottom.Settings"/>
+
+            <ImageButton android:id="@+id/video_ctrl_fullscreen"
+                         style="@style/ExoStyledControls.Button.Bottom.FullScreen"
+                         android:src="@drawable/exo_icon_fullscreen_enter"
+                         android:contentDescription="@null"/>
+
+            <!-- 官方溢出展开钮（固定在 basic 末位，官方布局同构）：
+                 有按钮折进溢出行时官方自动置 VISIBLE、全展开时 GONE -->
+            <ImageButton android:id="@id/exo_overflow_show"
+                         style="@style/ExoStyledControls.Button.Bottom.OverflowShow"/>
+
+        </LinearLayout>
+
+        <!-- 官方溢出折叠行：仅收起钮，官方机制折叠时自动把超宽按钮
+             插到本钮之前；展开/收起/横滑全由官方动画托管 -->
+        <HorizontalScrollView android:id="@id/exo_extra_controls_scroll_view"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_gravity="center_vertical|end"
+                              android:visibility="invisible">
+
+            <LinearLayout android:id="@id/exo_extra_controls"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layoutDirection="ltr">
+
+                <ImageButton android:id="@id/exo_overflow_hide"
+                             style="@style/ExoStyledControls.Button.Bottom.OverflowHide"/>
+
+            </LinearLayout>
+
+        </HorizontalScrollView>
+
+    </FrameLayout>
+
+    <!-- 进度条：官方 DefaultTimeBar（PlayerControlView 按 exo_progress id 绑定），
+         配色网易云红对齐旧版视觉；外观尺寸对齐官方 exo_styled_progress 样式 -->
+    <androidx.media3.ui.DefaultTimeBar
+            android:id="@id/exo_progress"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/exo_styled_progress_layout_height"
+            android:layout_gravity="bottom"
+            android:layout_marginBottom="@dimen/exo_styled_progress_margin_bottom"
+            app:bar_height="@dimen/exo_styled_progress_bar_height"
+            app:touch_target_height="@dimen/exo_styled_progress_touch_target_height"
+            app:played_color="@color/neteas_red"
+            app:scrubber_color="@color/neteas_red"
+            app:scrubber_enabled_size="@dimen/exo_styled_progress_enabled_thumb_size"
+            app:scrubber_dragged_size="@dimen/exo_styled_progress_dragged_thumb_size"
+            app:buffered_color="#4DFFFFFF"
+            app:unplayed_color="#4DFFFFFF"/>
+
+    <LinearLayout
+            android:id="@id/exo_center_controls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@android:color/transparent"
+            android:gravity="center"
+            android:padding="@dimen/exo_styled_controls_padding"
+            android:clipToPadding="false"
+            android:layoutDirection="ltr">
+
+        <!-- 上一个：42dp + 右移 4.25dp 光学补偿（同 now_playing_iv_last）；
+             与中心的间距 Java 按横竖屏动态调（竖屏更近，挤屏时贴边） -->
+        <ImageView android:id="@+id/video_ctrl_prev"
+                  android:layout_width="42dp"
+                  android:layout_height="42dp"
+                  android:layout_marginEnd="34dp"
+                  android:translationX="4.25dp"
+                  android:src="@drawable/ic_wyy_prev"
+                  android:contentDescription="@null"/>
+
+        <include layout="@layout/exo_player_control_rewind_button"/>
+
+        <!-- 播放暂停：58dp + 左移 2.5dp 光学补偿（同 now_playing_iv_play）；
+             图标切换 Java 绑定（onPlayWhenReadyChanged） -->
+        <ImageView android:id="@+id/video_ctrl_play"
+                  android:layout_width="58dp"
+                  android:layout_height="58dp"
+                  android:translationX="-2.5dp"
+                  android:src="@drawable/ic_wyy_play"
+                  android:contentDescription="@null"/>
+
+        <include layout="@layout/exo_player_control_ffwd_button"/>
+
+        <!-- 下一个：42dp + 左移 4.25dp 光学补偿（同 now_playing_iv_next） -->
+        <ImageView android:id="@+id/video_ctrl_next"
+                  android:layout_width="42dp"
+                  android:layout_height="42dp"
+                  android:layout_marginStart="34dp"
+                  android:translationX="-4.25dp"
+                  android:src="@drawable/ic_wyy_next"
+                  android:contentDescription="@null"/>
+
+    </LinearLayout>
+
+</merge>

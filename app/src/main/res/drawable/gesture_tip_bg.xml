@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 视频播放页手势提示浮层（亮度/音量/倍速）：半透明黑胶囊底 20dp 圆角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#B3000000"/>
+    <corners android:radius="20dp"/>
+</shape>

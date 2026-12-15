@@ -3,7 +3,7 @@
 本地离线播放，原生 View 体系（Java），深浅色主题，红色主题色。
 
 ```
-minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.0.7 (versionCode 7)
+minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.1.0 (versionCode 8)
 ```
 
 ## 功能一览
@@ -16,12 +16,18 @@ minSdk 24 / targetSdk 36 · Gradle 8.11.1 / AGP 8.9.1 / JDK 17 · v1.0.7 (versio
 - **列表页**：曲库单曲列表、歌手/专辑/文件夹组内页、歌单详情页统一卡片风格——圆角卡片满宽贴边、播放全部行卡片首行、多选批量操作
 - **分屏/小窗**：播放页与列表均适配等比缩放
 - **标签编辑**：支持在线匹配音乐标签；支持手动编辑
+（1.1.0及以后）
+- **视频播放**：本地视频 + 在线流（m3u8/HLS 带缓存）Media3 内核，全手势（缩放/长按倍速/亮度音量），倍速/音轨/字幕/画质可调，媒体通知控制（默认关闭）
+
 
 ## 架构
-
+（1.0.7及以前）
 前台服务 `MusicService` 持有 MediaPlayer 与队列（stableKey 持久化），Activity 仅 UI 层，配置变更不影响播放。
+（1.1.0及以后）
+前台服务 `MusicService`（media3 `MediaSessionService`）持有 ExoPlayer 与媒体会话，队列 stableKey 持久化；Activity 仅 UI 层（Binder 交互），配置变更不影响播放。通知为自管（出声挂前台、暂停保留、关闭即撤），会话按钮（播放方式/我喜欢）双通道适配系统媒体卡与旧版 ROM。视频播放独立 Activity（官方 PlayerView + ExoPlayer，支持 HLS/缓存/多会话通知）。
 
 ## 依赖
-
+（1.0.7及以前）
 androidx（appcompat / material / recyclerview / media / palette）+ JAudioTagger（标签读写）
-
+（1.1.0及以后）
+androidx（appcompat / material / recyclerview / palette）+ androidx.media3（exoplayer / exoplayer-hls / session / ui，播放内核与媒体控制）+ JAudioTagger（标签读写）

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pictogrammers MDI (Material Design Icons) · quality-high「高清画质」（开源，Apache 2.0）
+     方框内 HQ 字样（高清标识），实心体——视频控制条「画质切换」入口按钮
+     （多码率 HLS 流的清晰度选择，TrackSelectionDialogBuilder 弹官方菜单）。
+     pathData 为 MDI 官方原始数据原样保留，经 jsdelivr CDN（@mdi/svg npm 包）获取：
+     https://cdn.jsdelivr.net/npm/@mdi/svg@7.4.47/svg/quality-high.svg
+     fill 默认 #FFFFFFFF，控制条按钮 tint 由 exo 样式链统一上色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.5,13.5H16.5V10.5H14.5M18,14A1,1 0 0,1 17,15H16.25V16.5H14.75V15H14A1,1 0 0,1 13,14V10A1,1 0 0,1 14,9H17A1,1 0 0,1 18,10M11,15H9.5V13H7.5V15H6V9H7.5V11.5H9.5V9H11M19,4H5C3.89,4 3,4.89 3,6V18A2,2 0 0,0 5,20H19A2,2 0 0,0 21,18V6C21,4.89 20.1,4 19,4Z"/>
+</vector>

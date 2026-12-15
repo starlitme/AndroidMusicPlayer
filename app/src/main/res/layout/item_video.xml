@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 片库视频行（RecyclerView 列表项）：
+     左 96x54（16:9）缩略图（MediaMetadataRetriever 异步取帧，加载中/失败显示
+     播放盒图标占位）+ 右侧两行信息（同 item_local_music 的节奏与字号）：
+     行1 标题（加粗，单行省略）
+     行2 时长 · 分辨率 · 大小（灰色单行） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
+
+    <!-- 缩略图：16:9 定尺寸，黑底（视频帧大多横构图）；
+         占位/失败统一播放盒图标（ic_wyy_box_play 置灰） -->
+    <FrameLayout
+            android:layout_width="96dp"
+            android:layout_height="54dp"
+            android:background="@drawable/search_box_bg">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_wyy_box_play"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"
+                android:id="@+id/video_item_holder"/>
+
+        <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:contentDescription="@null"
+                android:id="@+id/video_item_thumb"/>
+    </FrameLayout>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:layout_marginLeft="14dp">
+
+        <!-- 行1：标题 -->
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"
+                android:id="@+id/video_item_title"/>
+
+        <!-- 行2：时长 · 分辨率 · 大小 -->
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:singleLine="true"
+                android:ellipsize="middle"
+                android:textSize="12sp"
+                android:textColor="@color/grey_light"
+                android:id="@+id/video_item_sub"/>
+    </LinearLayout>
+</LinearLayout>

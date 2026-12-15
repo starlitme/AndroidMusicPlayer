@@ -226,6 +226,20 @@ public class NowPlayingActivity extends AppCompatActivity
         singerTv.setSelected(true);
         curTimeTv = findViewById(R.id.now_playing_cur_time);
         totalTv = findViewById(R.id.now_playing_total_time);
+        // 时间文本运行时实测定宽：固定宽防止文字宽窄变化（"3:24"→"00:00"、
+        // 非等宽数字）推挤 weight=1 的进度条轨道（切歌红点跳动 bug 的第
+        // 二根源）。XML 里的 44dp 只是兜底——实测当前字体/字号下最宽
+        // 时间串加余量作为精确宽度：任何系统字体缩放下既不裁字也不浪费
+        // （写死 44dp 在缩放下留白过多，进度条被吃掉一段长度）
+        float widest = Math.max(curTimeTv.getPaint().measureText("88:88"),
+                curTimeTv.getPaint().measureText("00:00"));
+        int timeW = (int) (widest + 4 * getResources().getDisplayMetrics().density);
+        android.view.ViewGroup.LayoutParams lpc = curTimeTv.getLayoutParams();
+        lpc.width = timeW;
+        curTimeTv.setLayoutParams(lpc);
+        android.view.ViewGroup.LayoutParams lpt = totalTv.getLayoutParams();
+        lpt.width = timeW;
+        totalTv.setLayoutParams(lpt);
         tonearmIv = findViewById(R.id.now_playing_tonearm);
         playIv = findViewById(R.id.now_playing_iv_play);
         coverIv = findViewById(R.id.now_playing_cover);
@@ -754,9 +768,14 @@ public class NowPlayingActivity extends AppCompatActivity
             qaSongTv.setText(bean.getSong());
             qaSingerTv.setText(bean.getSinger());
         }
+        // duration 为 0（新歌未 READY/TIME_UNSET）不动进度条：setMax(0)
+        // 会钳死红点位置，切歌时红点先跳左再回弹（详见 updateProgress）；
+        // 真实时长就绪后由进度轮询补上，时长总显示不闪 00:00
         int duration = musicService.getSongDuration();
-        seekBar.setMax(duration);
-        totalTv.setText(formatTime(duration));
+        if (duration > 0) {
+            seekBar.setMax(duration);
+            totalTv.setText(formatTime(duration));
+        }
         updateLikeIcon(bean);
         loadLyrics(bean);
     }
@@ -1232,7 +1251,11 @@ public class NowPlayingActivity extends AppCompatActivity
         }
         int position = musicService.getSongPosition();
         int duration = musicService.getSongDuration();
-        if (duration != seekBar.getMax()) {
+        // 切歌过渡期（新歌未 READY）getDuration 返回 TIME_UNSET→0：不动
+        // 进度条 max——SeekBar.setMax(0) 会把 progress 钳到 0，红点先跳到
+        // 最左；READY 后 max/position 恢复又右移（切歌红点跳动 bug）。
+        // 未就绪直接跳过，保旧值到 READY 后一次到位；时长总显示同理不闪 00:00
+        if (duration > 0 && duration != seekBar.getMax()) {
             seekBar.setMax(duration);
             totalTv.setText(formatTime(duration));
         }

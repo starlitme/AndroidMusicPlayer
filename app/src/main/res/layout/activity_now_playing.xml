@@ -332,9 +332,14 @@
                 android:layout_marginRight="28dp"
                 android:gravity="center_vertical">
 
+            <!-- 时间文本固定宽（防文字宽窄变化推挤 weight=1 的进度条轨道，
+                 切歌红点跳动 bug）：XML 44dp 仅为兜底，页面 onCreate 会实测
+                 当前字体最宽时间串宽度做精确覆盖（大字体缩放不裁字、标准
+                 字体不浪费宽度，进度条长度最大化），文字居中 -->
             <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="44dp"
                     android:layout_height="wrap_content"
+                    android:gravity="center"
                     android:id="@+id/now_playing_cur_time"
                     android:text="00:00"
                     android:textSize="12sp"
@@ -353,8 +358,9 @@
                     android:thumbTint="@color/neteas_red"/>
 
             <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="44dp"
                     android:layout_height="wrap_content"
+                    android:gravity="center"
                     android:id="@+id/now_playing_total_time"
                     android:text="00:00"
                     android:textSize="12sp"

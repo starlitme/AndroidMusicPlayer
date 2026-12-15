@@ -57,6 +57,14 @@ public class MainActivity extends AppCompatActivity
     private static final String KEY_SORT_FIELD = "sort_field";
     private static final String KEY_SORT_ASC = "sort_asc";
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2;
+    /** 片库：视频读取运行时权限（Android 13+ READ_MEDIA_VIDEO，旧版读存储） */
+    private static final int REQUEST_VIDEO_PERMISSION = 3;
+
+    /** 主页三分页：曲库（默认）/ 歌单 / 片库（视频页开关控制可见性） */
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_PLAYLIST = 1;
+    private static final int PAGE_VIDEO = 2;
+    private int pageMode = PAGE_HOME;
 
     private TextView singerTv, songTv, qualityTv;
     private TextView playAllText, sortBtn;
@@ -84,8 +92,12 @@ public class MainActivity extends AppCompatActivity
 
     /** ======== 歌单区 ======== */
     /** 主页/歌单页切换态（false=主页内容区，true=歌单内容区；底部导航与迷你栏不动） */
-    private boolean showPlaylistPage = false;
     private View homeContent, playlistContent, playlistEmptyView;
+    private View videoContent;
+    private TextView videoCountTv, videoEmptyTitle, videoEmptySub;
+    private RecyclerView videoRv;
+    private VideoAdapter videoAdapter;
+    private final List<VideoStore.VideoItem> videos = new ArrayList<>();
     private RecyclerView playlistRv;
     private List<PlaylistStore.Playlist> playlists;
     private PlaylistListAdapter playlistAdapter;
@@ -222,6 +234,8 @@ public class MainActivity extends AppCompatActivity
         if (bound && musicService != null && !musicService.isServiceAlive()) {
             rebindMusicService();
         }
+        // 片库 Tab 显隐随设置页开关刷新（从设置页返回即时生效）
+        applyVideoTabVisibility();
     }
 
     /** 断开旧绑定重新 startService+bind：拉起重建服务（新实例经
@@ -250,7 +264,7 @@ public class MainActivity extends AppCompatActivity
         }
         // 歌单详情页底部导航"主页"跳回：切到主页内容区
         if (intent.getBooleanExtra(PlaylistDetailActivity.EXTRA_OPEN_HOME, false)) {
-            switchPage(false);
+            switchPage(PAGE_HOME);
         }
     }
 
@@ -342,19 +356,27 @@ public class MainActivity extends AppCompatActivity
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
             }
         });
-        // 底部导航：主页/歌单两个大 Tab 同页切换（导航与迷你栏不动）
+        // 底部导航：曲库/歌单/片库同页切换（导航与迷你栏不动）；
+        // 片库 Tab 显隐随设置开关（applyVideoTabVisibility，默认隐藏）
         findViewById(R.id.nav_tab_playlist).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                switchPage(true);
+                switchPage(PAGE_PLAYLIST);
             }
         });
         findViewById(R.id.nav_tab_home).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                switchPage(false);
+                switchPage(PAGE_HOME);
             }
         });
+        findViewById(R.id.nav_tab_video).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchPage(PAGE_VIDEO);
+            }
+        });
+        applyVideoTabVisibility();
         // 初始态：曲库 Tab 高亮+浮起（XML 只静态写着色，动效靠这次调用打底）
         updateNavHighlight();
         // 歌单区：新建/导入（官方图标按钮，监听同前）
@@ -413,6 +435,46 @@ public class MainActivity extends AppCompatActivity
         });
         homeContent = findViewById(R.id.local_music_content_home);
         playlistContent = findViewById(R.id.local_music_content_playlist);
+        videoContent = findViewById(R.id.local_music_content_video);
+        videoCountTv = findViewById(R.id.video_count_tv);
+        videoEmptyTitle = findViewById(R.id.video_empty_title);
+        videoEmptySub = findViewById(R.id.video_empty_sub);
+        findViewById(R.id.video_empty_go).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 未授权空态：跳本应用系统设置页（用户手动开启视频权限，免反复弹窗骚扰）
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Throwable e) {
+                    Toast.makeText(MainActivity.this, "无法打开设置页",
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        videoRv = findViewById(R.id.video_rv);
+        videoRv.setLayoutManager(new LinearLayoutManager(this));
+        videoAdapter = new VideoAdapter(this, videos, new VideoAdapter.OnVideoClick() {
+            @Override
+            public void onVideoClick(int position) {
+                // 片库进入播放页：全列表为队列从当前项起播。
+                // 视频页仍存活（如小窗中点新视频）：进程内直切"顶掉"——
+                // 小窗里旧视频换成新视频继续播，不新建页面（同进程单实例，
+                // 物理杜绝两路同播；部分 ROM 小窗模式下系统路由仍会新建
+                // 实例，故不走 startActivity）
+                VideoPlayerActivity alive = MusicService.getVideoActivity();
+                if (alive != null && alive.playFromLibrary(new ArrayList<>(videos), position)) {
+                    return;
+                }
+                // 首次进入：正常启动（singleTask 单实例）
+                Intent it = new Intent(MainActivity.this, VideoPlayerActivity.class);
+                it.putParcelableArrayListExtra(VideoPlayerActivity.EXTRA_VIDEOS,
+                        new ArrayList<>(videos));
+                it.putExtra(VideoPlayerActivity.EXTRA_INDEX, position);
+                startActivity(it);
+            }
+        });
+        videoRv.setAdapter(videoAdapter);
         playlistEmptyView = findViewById(R.id.playlist_empty);
         playlistRv = findViewById(R.id.playlist_rv);
         playlistRv.setLayoutManager(new LinearLayoutManager(MainActivity.this));
@@ -989,6 +1051,11 @@ public class MainActivity extends AppCompatActivity
                     exitSearchMode();
                     return;
                 }
+                // 非曲库页：返回先回曲库（歌单/片库 → 曲库 → 再按才退出）
+                if (pageMode != PAGE_HOME) {
+                    switchPage(PAGE_HOME);
+                    return;
+                }
                 setEnabled(false);
                 getOnBackPressedDispatcher().onBackPressed();
                 setEnabled(true);
@@ -1455,55 +1522,222 @@ public class MainActivity extends AppCompatActivity
 
     // ==================== 歌单区（同页切换） ====================
 
-    /** 主页/歌单同页切换：内容区互斥显隐，底部导航高亮态同步，迷你栏不动 */
-    private void switchPage(boolean toPlaylist) {
-        if (showPlaylistPage == toPlaylist) {
+    /** 主页三分页切换（曲库/歌单/片库）：内容区互斥显隐，底栏高亮同步，迷你栏不动；
+     *  进片库时按需引导视频读取权限并扫描（ensureVideoPermissionAndScan） */
+    private void switchPage(int target) {
+        if (pageMode == target) {
             return;
         }
-        showPlaylistPage = toPlaylist;
-        // 切主页时退出歌单多选（工具条不跨页遗留）
-        if (!toPlaylist && plSelectMode) {
+        pageMode = target;
+        // 离开歌单页退出歌单多选（工具条不跨页遗留）
+        if (pageMode != PAGE_PLAYLIST && plSelectMode) {
             exitPlSelectMode();
         }
-        homeContent.setVisibility(toPlaylist ? View.GONE : View.VISIBLE);
-        playlistContent.setVisibility(toPlaylist ? View.VISIBLE : View.GONE);
+        homeContent.setVisibility(pageMode == PAGE_HOME ? View.VISIBLE : View.GONE);
+        playlistContent.setVisibility(pageMode == PAGE_PLAYLIST ? View.VISIBLE : View.GONE);
+        videoContent.setVisibility(pageMode == PAGE_VIDEO ? View.VISIBLE : View.GONE);
         updateNavHighlight();
-        if (toPlaylist) {
+        if (pageMode == PAGE_PLAYLIST) {
             reloadPlaylists();
             // 从搜索态回主页时收起键盘与搜索态
             if (titleSearch != null && titleSearch.getVisibility() == View.VISIBLE) {
                 exitSearchMode();
             }
+        } else if (pageMode == PAGE_VIDEO) {
+            ensureVideoPermissionAndScan();
         }
     }
 
-    /** 底部导航高亮：当前页 Tab 红+粗体+灰阶胶囊底；
-     *  选中上浮动效当前停用（注释保留，先看纯胶囊底的效果） */
+    /** 底部导航高亮（三分页）：当前页 Tab 红+粗体+灰阶胶囊底，其余灰；
+     *  选上浮动效当前停用（注释保留，先看纯胶囊底的效果） */
     private void updateNavHighlight() {
+        int homeColor = getColor(pageMode == PAGE_HOME ? R.color.neteas_red : R.color.grey_light);
+        int plColor = getColor(pageMode == PAGE_PLAYLIST ? R.color.neteas_red : R.color.grey_light);
+        int vColor = getColor(pageMode == PAGE_VIDEO ? R.color.neteas_red : R.color.grey_light);
         ImageView homeIcon = findViewById(R.id.nav_tab_home_icon);
         TextView homeText = findViewById(R.id.nav_tab_home_text);
-        ImageView plIcon = findViewById(R.id.nav_tab_playlist_icon);
-        TextView plText = findViewById(R.id.nav_tab_playlist_text);
-        int homeColor = getColor(showPlaylistPage ? R.color.grey_light : R.color.neteas_red);
-        int plColor = getColor(showPlaylistPage ? R.color.neteas_red : R.color.grey_light);
         homeIcon.setColorFilter(homeColor, android.graphics.PorterDuff.Mode.SRC_IN);
         homeText.setTextColor(homeColor);
-        homeText.setTypeface(null, showPlaylistPage
-                ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD);
+        homeText.setTypeface(null, pageMode == PAGE_HOME
+                ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        ImageView plIcon = findViewById(R.id.nav_tab_playlist_icon);
+        TextView plText = findViewById(R.id.nav_tab_playlist_text);
         plIcon.setColorFilter(plColor, android.graphics.PorterDuff.Mode.SRC_IN);
         plText.setTextColor(plColor);
-        plText.setTypeface(null, showPlaylistPage
+        plText.setTypeface(null, pageMode == PAGE_PLAYLIST
                 ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        // 选中 Tab 胶囊背景联动（nav_tab_pill_bg 的 state_selected 灰阶胶囊底）
+        // 片库（开关隐藏时着色无害——View 不在也不报错）
+        ImageView vIcon = findViewById(R.id.nav_tab_video_icon);
+        TextView vText = findViewById(R.id.nav_tab_video_text);
+        if (vIcon != null && vText != null) {
+            vIcon.setColorFilter(vColor, android.graphics.PorterDuff.Mode.SRC_IN);
+            vText.setTextColor(vColor);
+            vText.setTypeface(null, pageMode == PAGE_VIDEO
+                    ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
         View homeTab = findViewById(R.id.nav_tab_home);
         View plTab = findViewById(R.id.nav_tab_playlist);
-        homeTab.setSelected(!showPlaylistPage);
-        plTab.setSelected(showPlaylistPage);
-        // 上浮动效暂停启用：先看纯胶囊底的效果，恢复时取消注释
-        // animateTab(homeTab, !showPlaylistPage);
-        // animateTab(plTab, showPlaylistPage);
+        View vTab = findViewById(R.id.nav_tab_video);
+        homeTab.setSelected(pageMode == PAGE_HOME);
+        plTab.setSelected(pageMode == PAGE_PLAYLIST);
+        if (vTab != null) {
+            vTab.setSelected(pageMode == PAGE_VIDEO);
+        }
+        // animateTab(homeTab, pageMode == PAGE_HOME);
+        // animateTab(plTab, pageMode == PAGE_PLAYLIST);
+        // animateTab(vTab, pageMode == PAGE_VIDEO);
     }
 
+    /** 片库 Tab 显隐（设置页「视频页开关」控制；onResume 读新值即时生效）；
+     *  开关关掉时若正停在片库页则退回曲库页 */
+    private void applyVideoTabVisibility() {
+        boolean on = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_VIDEO_PAGE_ENABLED, false);
+        findViewById(R.id.nav_tab_video).setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && pageMode == PAGE_VIDEO) {
+            switchPage(PAGE_HOME);
+        }
+    }
+
+    /** 进片库时保证视频读取权限并扫描：
+     *  - 已授权（全量或部分）→ 直接扫（并记「授权过一次」）；
+     *  - 未授权且从未弹过 → 弹系统授权（记「已问过」）；
+     *  - 未授权但授权过至少一次 → 授权被系统收回（「仅本次允许」到期，
+     *    一次性的正确语义就是下次会话再问）→ 重新弹框；若是设置了硬拒绝，
+     *    系统对 requestPermissions 自动不弹框、回调直接拒绝，不会骚扰；
+     *  - 问过且从未授过（首次就硬拒）→ 不再弹，空态「去授权」跳系统设置 */
+    private void ensureVideoPermissionAndScan() {
+        if (hasVideoPermission()) {
+            setVideoPermFlag(MusicService.KEY_VIDEO_PERM_GRANTED_ONCE, true);
+            refreshVideoUi(true);
+            reloadVideos();
+            return;
+        }
+        android.content.SharedPreferences p =
+                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
+        boolean asked = p.getBoolean(MusicService.KEY_VIDEO_PERM_ASKED, false);
+        boolean grantedOnce = p.getBoolean(MusicService.KEY_VIDEO_PERM_GRANTED_ONCE, false);
+        if (!asked || grantedOnce) {
+            setVideoPermFlag(MusicService.KEY_VIDEO_PERM_ASKED, true);
+            ActivityCompat.requestPermissions(this, videoPerms(), REQUEST_VIDEO_PERMISSION);
+        }
+        // 未授权（含弹窗中/被收回/拒过）：空态引导
+        refreshVideoUi(false);
+    }
+
+    private void setVideoPermFlag(String key, boolean v) {
+        getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .edit().putBoolean(key, v).apply();
+    }
+
+    /** 视频权限请求集：Android 14+ 附带 VISUAL_USER_SELECTED（用户可选
+     *  「选择照片和视频」部分授权——仅授权选中的视频，不带此项时该按钮不可用）；
+     *  Android 13 仅 READ_MEDIA_VIDEO；更旧用读存储 */
+    private String[] videoPerms() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            return new String[]{Manifest.permission.READ_MEDIA_VIDEO,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED};
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            return new String[]{Manifest.permission.READ_MEDIA_VIDEO};
+        }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+    }
+
+    /** 视频读取权限：全量（READ_MEDIA_VIDEO）或部分（Android 14+ 用户选了
+     *  「选择照片和视频」→ VISUAL_USER_SELECTED，MediaStore 仅能看到选中的）
+     *  均算已授权（部分授权也是用户的明确选择，不是未授权） */
+    private boolean hasVideoPermission() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO)
+                    == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(this,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        String perm = Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_VIDEO
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        return ContextCompat.checkSelfPermission(this, perm)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Android 14+ 部分授权态（仅「选择照片和视频」）：能看到且只看到选中的视频 */
+    private boolean isPartialVideoAccess() {
+        return Build.VERSION.SDK_INT >= 34
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO)
+                != PackageManager.PERMISSION_GRANTED
+                && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 后台扫描 MediaStore 视频集，回主线程刷列表与空态（点击项起播为全列表队列） */
+    private void reloadVideos() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<VideoStore.VideoItem> loaded = VideoStore.loadAll(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        videos.clear();
+                        videos.addAll(loaded);
+                        refreshVideoUi(hasVideoPermission());
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 刷片库列表/计数/空态；permGranted 决定空态文案与「去授权」按钮显隐 */
+    private void refreshVideoUi(boolean permGranted) {
+        videoAdapter.notifyDataSetChanged();
+        // 部分授权（仅选中的视频可见）在计数处提示，让授权范围透明可感知
+        videoCountTv.setText(videos.isEmpty() ? "" : (isPartialVideoAccess()
+                ? "部分授权 · 选中 " + videos.size() + " 个" : "共 " + videos.size() + " 个"));
+        boolean empty = videos.isEmpty();
+        findViewById(R.id.video_empty).setVisibility(empty ? View.VISIBLE : View.GONE);
+        videoRv.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (empty) {
+            if (permGranted) {
+                videoEmptyGoVisibility(false);
+                videoEmptyTitle.setText("没有找到视频");
+                videoEmptySub.setText("确认手机中有视频文件，且已被系统媒体库收录");
+            } else {
+                videoEmptyGoVisibility(true);
+                videoEmptyTitle.setText("未获得视频读取权限");
+                videoEmptySub.setText("点击下方去系统设置开启，完成后重新进入片库");
+            }
+        } else {
+            videoEmptyGoVisibility(false);
+        }
+    }
+
+    private void videoEmptyGoVisibility(boolean show) {
+        findViewById(R.id.video_empty_go).setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_VIDEO_PERMISSION) {
+            // 不看 grantResults（多权限请求顺序不定）：授权态以系统当前状态为准。
+            // 授权成功（含部分授权）：记「授权过一次」并扫描；拒绝/被收回：空态
+            // 自说明（含「去授权」），不再加 Toast 骚扰（硬拒绝下每次进片库都会
+            // 触发一次静默回调，弹 Toast 会刷屏）
+            if (hasVideoPermission()) {
+                setVideoPermFlag(MusicService.KEY_VIDEO_PERM_GRANTED_ONCE, true);
+                reloadVideos();
+            } else {
+                refreshVideoUi(false);
+            }
+        }
+    }
     /** 选中 Tab 上浮 3dp（Overshoot 弹一下），未选中回落归位；
      *  位置未变时跳过，避免重复动画 */
     private void animateTab(View tab, boolean active) {

@@ -74,6 +74,7 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         initThemeSwitches(prefs);
         initMixSwitch(prefs);
         initTagEditSwitch(prefs);
+        initVideoPageSwitch(prefs);
         initTagMatchSources(this, prefs);
         initStatusBarLrc(prefs);
         initAbout();
@@ -355,6 +356,19 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 prefs.edit().putBoolean(MusicService.KEY_TAG_EDIT_ENABLED, isChecked).apply();
+            }
+        });
+    }
+
+    /** 视频页开关（默认关）：控制主页底栏「片库」Tab 的显隐（读本地视频、
+     *  独立播放页；关闭即回两 Tab 现状）。MainActivity.onResume 读取即时生效 */
+    private void initVideoPageSwitch(final SharedPreferences prefs) {
+        SwitchCompat vpSw = findViewById(R.id.settings_sw_videopage);
+        vpSw.setChecked(prefs.getBoolean(MusicService.KEY_VIDEO_PAGE_ENABLED, false));
+        vpSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                prefs.edit().putBoolean(MusicService.KEY_VIDEO_PAGE_ENABLED, isChecked).apply();
             }
         });
     }
