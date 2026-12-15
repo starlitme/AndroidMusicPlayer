@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 歌词字号调节弹窗专用背景：比常规弹窗（alert_dialog_dark_bg 95% 不透明）
+     更透——0x99（60% 不透明），拖动拉杆时后面歌词行实时变化能透出来观察；
+     造型同播放页弹窗：30dp 全胶囊圆角 + 0.5dp 细白描边 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#99202020"/>
+    <corners android:radius="30dp"/>
+    <stroke android:width="0.5dp" android:color="#33FFFFFF"/>
+</shape>

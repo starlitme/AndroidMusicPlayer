@@ -1,5 +1,6 @@
 package com.starlitme.musicplayer;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -16,6 +17,7 @@ import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -41,6 +43,9 @@ import java.util.Set;
  * 避免多一个绑定的生命周期负担。
  */
 public class SettingsActivity extends AppCompatActivity implements View.OnClickListener {
+
+    /** 在线标签匹配折叠区展开状态 SP 键（与状态栏歌词配置折叠同存法） */
+    private static final String KEY_MATCH_CFG_OPEN = "tag_match_cfg_open";
 
     private EditText minDurationEt;
     private SwitchCompat followSw, darkSw, sbLrcSw;
@@ -69,6 +74,7 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         initThemeSwitches(prefs);
         initMixSwitch(prefs);
         initTagEditSwitch(prefs);
+        initTagMatchSources(this, prefs);
         initStatusBarLrc(prefs);
         initAbout();
     }
@@ -145,7 +151,8 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         });
 
         // 左右偏移（有符号：滑杆 0~320 → -160~+160dp，负=左半屏 正=右半屏；
-        // 旧存量值 0~+160 语义不变、无需迁移，只是放开左半屏）
+        // 旧存量值 0~+160 语义不变、无需迁移，只是放开左半屏）。
+        // 步进取偶：滑杆细拖不粘手，起手轻推也不易过冲
         SeekBar xBar = findViewById(R.id.settings_sb_sblrc_x);
         int marginDp = prefs.getInt(StatusBarLrcService.KEY_SB_LRC_MARGIN_X,
                 StatusBarLrcService.DEFAULT_MARGIN_X_DP);
@@ -153,7 +160,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         xBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                prefs.edit().putInt(StatusBarLrcService.KEY_SB_LRC_MARGIN_X, progress - 160).apply();
+                // 舍入到偶数存档（单向取整：滑到哪都落到 2dp 栅格）
+                int v = ((progress - 160) / 2) * 2;
+                prefs.edit().putInt(StatusBarLrcService.KEY_SB_LRC_MARGIN_X, v).apply();
                 refreshSbLrcLabels(prefs);
             }
 
@@ -187,8 +196,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             }
         });
 
-        // 字号 10~22sp（进度0~12）
+        // 字号 10~22sp（进度 0~12，滑一格变 1sp）
         SeekBar fBar = findViewById(R.id.settings_sb_sblrc_font);
+        fBar.setMax(12);
         fBar.setProgress(prefs.getInt(StatusBarLrcService.KEY_SB_LRC_FONT,
                 StatusBarLrcService.DEFAULT_FONT_SP) - 10);
         fBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -219,6 +229,17 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 }
             });
         }
+
+        // 背景胶囊：开=悬浮条常驻半透明底（白背景/花色壁纸上文字更清晰）；
+        // 关=仅配置展开预览时显示（定位用，保留原行为）
+        SwitchCompat pillSw = findViewById(R.id.settings_sw_sblrc_pill);
+        pillSw.setChecked(prefs.getBoolean(StatusBarLrcService.KEY_SB_LRC_PILL, false));
+        pillSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                prefs.edit().putBoolean(StatusBarLrcService.KEY_SB_LRC_PILL, isChecked).apply();
+            }
+        });
     }
 
     /** 刷新四个滑杆标签的当前值（距顶部/左右边距/宽度/字号） */
@@ -253,8 +274,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                         StatusBarLrcService.DEFAULT_MARGIN_X_DP) + 160)));
         ((SeekBar) findViewById(R.id.settings_sb_sblrc_width)).setProgress((int) ((prefs.getFloat(
                 StatusBarLrcService.KEY_SB_LRC_WIDTH, StatusBarLrcService.DEFAULT_WIDTH) - 0.3f) * 100));
-        ((SeekBar) findViewById(R.id.settings_sb_sblrc_font)).setProgress(prefs.getInt(
-                StatusBarLrcService.KEY_SB_LRC_FONT, StatusBarLrcService.DEFAULT_FONT_SP) - 10);
+        ((SeekBar) findViewById(R.id.settings_sb_sblrc_font)).setProgress(
+                prefs.getInt(StatusBarLrcService.KEY_SB_LRC_FONT,
+                        StatusBarLrcService.DEFAULT_FONT_SP) - 10);
         refreshSbLrcLabels(prefs);
     }
 
@@ -335,6 +357,105 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
                 prefs.edit().putBoolean(MusicService.KEY_TAG_EDIT_ENABLED, isChecked).apply();
             }
         });
+    }
+
+    /** 在线标签匹配（含歌词，标签与歌词共用源）：折叠配置区（同状态栏歌词
+     *  的配置折叠模式）+ 七源开关。可配地址的源点行弹地址编辑
+     *  （地址空串=恢复默认；副标题实时回显当前生效地址）；
+     *  酷狗/酷我为多域复合接口不提供地址配置 */
+    private void initTagMatchSources(final Context ctx, final SharedPreferences prefs) {
+        // 折叠区状态恢复（默认收起）与切换（箭头与状态栏歌词同款转 90°）
+        final View cfgBox = findViewById(R.id.settings_match_cfg);
+        final ImageView cfgArrow = findViewById(R.id.settings_match_cfg_arrow);
+        boolean cfgOpen = prefs.getBoolean(KEY_MATCH_CFG_OPEN, false);
+        cfgBox.setVisibility(cfgOpen ? View.VISIBLE : View.GONE);
+        cfgArrow.setRotation(cfgOpen ? 90f : 0f);
+        findViewById(R.id.settings_match_cfg_toggle).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean show = cfgBox.getVisibility() != View.VISIBLE;
+                cfgBox.setVisibility(show ? View.VISIBLE : View.GONE);
+                cfgArrow.animate().rotation(show ? 90f : 0f).setDuration(150).start();
+                prefs.edit().putBoolean(KEY_MATCH_CFG_OPEN, show).apply();
+            }
+        });
+        // 八源开关：行/开关/地址控件 id 均按 settings_{row|sw|tv}_match_<源id> 规约
+        for (final String[] d : OnlineTagApi.SOURCE_DEFS) {
+            final String id = d[0];
+            final String label = d[1];
+            final boolean hasUrl = !d[2].isEmpty();
+            int swId = getResId("settings_sw_match_" + id);
+            SwitchCompat sw = findViewById(swId);
+            sw.setChecked(prefs.getBoolean(OnlineTagApi.keyEnabled(id),
+                    OnlineTagApi.defaultOn(id)));
+            sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    OnlineTagApi.setEnabled(ctx, id, isChecked);
+                }
+            });
+            if (hasUrl) {
+                // 可配地址源：副标题回显当前地址，行主体点击弹地址编辑
+                final TextView urlTv = findViewById(getResId("settings_tv_match_" + id + "_url"));
+                urlTv.setText(OnlineTagApi.baseUrl(ctx, id));
+                findViewById(getResId("settings_row_match_" + id))
+                        .setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                showMatchSrcUrlDialog(ctx, id, label, urlTv);
+                            }
+                        });
+            }
+        }
+    }
+
+    /** 由资源名查 id（七源控件 id 按 settings_*_match_<源id> 规约生成，
+     *  循环注册用；查不到抛异常暴露配置错误） */
+    private int getResId(String name) {
+        int id = getResources().getIdentifier(name, "id", getPackageName());
+        if (id == 0) {
+            throw new IllegalStateException("missing view id: " + name);
+        }
+        return id;
+    }
+
+    /** 单源地址编辑：显示当前生效地址，保存=自定义（去尾斜杠），空串/恢复默认=官方地址。
+     *  EditText 外包一层带水平 padding 的容器：AlertDialog 的 custom 槽宽度
+     *  拉满弹窗内边距，文字与下划线会顶到弹窗左右边缘（超出标题对齐线）；
+     *  容器 padding 让输入文字和下划线一起与标题左对齐 */
+    private void showMatchSrcUrlDialog(final Context ctx, final String id, String label,
+                                       final TextView urlTv) {
+        final EditText et = new EditText(this);
+        et.setSingleLine();
+        et.setText(OnlineTagApi.baseUrl(ctx, id));
+        et.setSelection(et.getText().length());
+        et.setTextSize(14);
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
+        int hPad = (int) (22 * getResources().getDisplayMetrics().density);
+        wrap.setPadding(hPad, 0, hPad, 0);
+        wrap.addView(et, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle(label + " 地址")
+                .setMessage("自定义源地址需带 https:// 前缀；留空恢复默认")
+                .setView(wrap)
+                .setPositiveButton("保存", (d, w) -> {
+                    OnlineTagApi.setUrl(ctx, id, et.getText().toString());
+                    if (urlTv != null) {
+                        urlTv.setText(OnlineTagApi.baseUrl(ctx, id));
+                    }
+                    Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("恢复默认", (d, w) -> {
+                    OnlineTagApi.setUrl(ctx, id, "");
+                    if (urlTv != null) {
+                        urlTv.setText(OnlineTagApi.baseUrl(ctx, id));
+                    }
+                    Toast.makeText(this, "已恢复默认地址", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show());
     }
 
     /** 主题双开关：跟随系统（默认开）关闭后才能手动选深浅色 */

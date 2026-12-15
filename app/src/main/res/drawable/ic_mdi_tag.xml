@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pictogrammers MDI (Material Design Icons) · tag「价格标签」（开源，Apache 2.0）
+     45° 斜置标签形、小端带圆孔，实心体——歌曲三点菜单「音乐标签」入口图标
+     （替换原 ic_hash 井号占位）。pathData 为 MDI 官方原始数据原样保留，
+     经 Iconify API 收录分发获取：https://api.iconify.design/mdi/tag.svg
+     fill 默认 #FFFFFFFF，菜单 tint（back_icon 日夜自适应）由 applyMenuIcons 统一上色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.5 7A1.5 1.5 0 0 1 4 5.5A1.5 1.5 0 0 1 5.5 4A1.5 1.5 0 0 1 7 5.5A1.5 1.5 0 0 1 5.5 7m15.91 4.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.11 0-2 .89-2 2v7c0 .55.22 1.05.59 1.41l8.99 9c.37.36.87.59 1.42.59s1.05-.23 1.41-.59l7-7c.37-.36.59-.86.59-1.41c0-.56-.23-1.06-.59-1.42"/>
+</vector>

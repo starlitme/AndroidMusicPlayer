@@ -31,7 +31,7 @@
                 android:layout_height="34.7dp"
                 android:layout_gravity="center"
                 android:id="@+id/mini_bar_cover"
-                android:src="@drawable/wyy_cover_blank"
+                android:src="@drawable/wyy_cover_blank_small"
                 android:scaleType="centerCrop"
                 app:shapeAppearanceOverlay="@style/CircleImage"
                 android:contentDescription="@null"/>

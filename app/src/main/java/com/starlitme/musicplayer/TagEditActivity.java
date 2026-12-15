@@ -17,6 +17,7 @@ import android.os.Looper;
 import android.media.MediaScannerConnection;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -112,7 +113,12 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
     /** 已选新封面的 JPEG 字节（保存时写入） */
     private byte[] pendingCover;
 
+    /** 本地文件时长（秒，评分排序用；读不到为 0=不参与时长评分） */
+    private int localDurationSec;
+
     private boolean saving = false;
+    /** 在线匹配进行中（防重复点击） */
+    private boolean matching = false;
     private MusicService musicService;
     private boolean bound = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -168,6 +174,7 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         findViewById(R.id.tagedit_back).setOnClickListener(this);
         findViewById(R.id.tagedit_cover_pick).setOnClickListener(this);
         findViewById(R.id.tagedit_cover_del).setOnClickListener(this);
+        findViewById(R.id.tagedit_match).setOnClickListener(this);
         saveTv.setOnClickListener(this);
 
         // 备注/歌词框：内容实际可滚（超过 maxHeight 被限高）时拦下竖滑手势
@@ -287,6 +294,11 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
                 final Bitmap cover = readExistingCover();
                 try {
                     AudioFile af = AudioFileIO.read(new File(path));
+                    try {
+                        localDurationSec = af.getAudioHeader().getTrackLength();
+                    } catch (Throwable ignored) {
+                        // 时长拿不到不影响编辑，仅在线匹配的排序少一个维度
+                    }
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
@@ -358,6 +370,11 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         int id = v.getId();
         if (id == R.id.tagedit_back) {
             finish();
+        } else if (id == R.id.tagedit_match) {
+            // 在线匹配与保存互不阻塞（网络搜索与保存写盘无冲突）
+            if (!matching) {
+                startOnlineMatch();
+            }
         } else if (id == R.id.tagedit_cover_pick) {
             Intent it = new Intent(Intent.ACTION_GET_CONTENT);
             it.addCategory(Intent.CATEGORY_OPENABLE);
@@ -495,6 +512,532 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /** 缩略图解码：下载字节 → 位图（列表 46dp 小图直接解码即可，
+     *  低清 URL 已控制在 100~300px，内存可控；失败返回 null 保持占位） */
+    private Bitmap decodeThumb(byte[] raw) {
+        if (raw == null || raw.length == 0) {
+            return null;
+        }
+        try {
+            return BitmapFactory.decodeByteArray(raw, 0, raw.length);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 下载的封面字节 → JPEG 统一口径（JPEG 透传；PNG/WebP 等重编 95），
+     *  与相册选图同规则（嵌入 mime 恒 image/jpeg） */
+    private byte[] toJpeg(byte[] raw) {
+        if (raw == null || raw.length == 0) {
+            return null;
+        }
+        boolean jpeg = raw.length >= 3 && (raw[0] & 0xFF) == 0xFF
+                && (raw[1] & 0xFF) == 0xD8 && (raw[2] & 0xFF) == 0xFF;
+        if (jpeg) {
+            return raw;
+        }
+        try {
+            Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+            if (bmp == null) {
+                return null;
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            bmp.recycle();
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    // ==================== 在线匹配 ====================
+
+    /** 多源在线搜标签：进度框 → 并发查启用源 → 候选列表（评分排序）→
+     *  选中只填表单不落盘，歌词/封面后台自动拉取；保存仍走手动流程 */
+    private void startOnlineMatch() {
+        String title = titleEt.getText().toString().trim();
+        String artist = artistEt.getText().toString().trim();
+        if (title.isEmpty() && artist.isEmpty()) {
+            Toast.makeText(this, "歌名和歌手都为空，无法搜索", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (OnlineTagApi.enabledSourceCount(this) == 0) {
+            Toast.makeText(this, "未启用任何匹配源，请到设置开启", Toast.LENGTH_LONG).show();
+            return;
+        }
+        matching = true;
+        final AlertDialog progress = new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("在线匹配")
+                .setMessage("正在搜索各音源…")
+                .setNegativeButton("取消", null)
+                .show();
+        // 取消检测并入 attach（DialogDim 占用 dismiss 监听位；分开 set 会顶掉
+        // 蒙版退场逻辑导致取消后灰色遮罩残留）
+        final boolean[] cancelled = {false};
+        DialogDim.attach(this, progress, new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                cancelled[0] = true;
+            }
+        });
+        final int dur = localDurationSec;
+        OnlineTagApi.searchAsync(this, title, artist, dur,
+                new OnlineTagApi.Callback() {
+                    @Override
+                    public void onResult(java.util.List<OnlineTagApi.Candidate> candidates) {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        try {
+                            progress.dismiss();
+                        } catch (Throwable ignored) {
+                        }
+                        matching = false;
+                        if (cancelled[0]) {
+                            return;
+                        }
+                        if (candidates.isEmpty()) {
+                            Toast.makeText(TagEditActivity.this,
+                                    "未找到匹配结果，可补充歌手名后重试",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        showMatchDialog(candidates);
+                    }
+                });
+    }
+
+    /** 候选列表（评分排序）：左封面缩略图（低清异步+缓存）+ 三行信息 +
+     *  来源/词/图 badge。列表高度按内容展开、下限 40%/上限 75% 屏高
+     *  （fitMatchListHeight：短列表托底不显小、长列表封顶滚动；
+     *  custom 槽强改 MATCH_PARENT 的坑，show 后写回，footer 加载更多后重算） */
+    private void showMatchDialog(final java.util.List<OnlineTagApi.Candidate> candidates) {
+        // 缩略图内存缓存（低清 46dp 方图每张 ~35KB，32 张约 1MB 封顶）
+        final android.util.LruCache<String, Bitmap> thumbCache =
+                new android.util.LruCache<>(32);
+        // 分页加载：候选全量拿到但只先渲染 5 条（图/文本/缩略图请求都减量），
+        // footer 行点击再释放 5 条直到全部；visibleCount[0] 随 footer 点击递增
+        final int PAGE = 5;
+        final int[] visible = {Math.min(PAGE, candidates.size())};
+        android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
+            private static final int TYPE_ITEM = 0;
+            private static final int TYPE_MORE = 1;
+
+            @Override
+            public int getCount() {
+                boolean hasMore = visible[0] < candidates.size();
+                return visible[0] + (hasMore ? 1 : 0);
+            }
+
+            @Override
+            public int getViewTypeCount() {
+                return 2;
+            }
+
+            @Override
+            public int getItemViewType(int position) {
+                return position >= visible[0] ? TYPE_MORE : TYPE_ITEM;
+            }
+
+            @Override
+            public Object getItem(int position) {
+                return position < candidates.size() ? candidates.get(position) : null;
+            }
+
+            @Override
+            public long getItemId(int position) {
+                return position;
+            }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                // footer 行：点击加载更多（剩余 N 条）
+                if (getItemViewType(position) == TYPE_MORE) {
+                    View f = convertView != null
+                            && convertView.getId() == R.id.match_item_more
+                            ? convertView : getLayoutInflater().inflate(
+                                    R.layout.dialog_item_more, parent, false);
+                    int rest = candidates.size() - visible[0];
+                    ((TextView) f).setText("点击加载更多 · 剩余 " + rest + " 条");
+                    return f;
+                }
+                View v = convertView;
+                if (v == null || v.getId() == R.id.match_item_more) {
+                    v = getLayoutInflater().inflate(R.layout.dialog_item_match, parent, false);
+                }
+                final OnlineTagApi.Candidate c = candidates.get(position);
+                TextView t = v.findViewById(R.id.match_item_title);
+                TextView al = v.findViewById(R.id.match_item_album);
+                TextView src = v.findViewById(R.id.match_item_src);
+                TextView hasLrc = v.findViewById(R.id.match_item_has_lrc);
+                TextView hasCover = v.findViewById(R.id.match_item_has_cover);
+                TextView meta = v.findViewById(R.id.match_item_meta);
+                final ImageView cover = v.findViewById(R.id.match_item_cover);
+
+                // 行1：歌名 - 歌手
+                t.setText(c.title + " - " + c.artist);
+
+                // 行2：专辑 · 年份（都无时整行隐藏）
+                StringBuilder alSb = new StringBuilder();
+                if (c.album != null && !c.album.isEmpty()) {
+                    alSb.append(c.album);
+                }
+                if (c.year != null && !c.year.isEmpty()) {
+                    if (alSb.length() > 0) {
+                        alSb.append(" · ");
+                    }
+                    alSb.append(c.year);
+                }
+                al.setVisibility(alSb.length() > 0 ? View.VISIBLE : View.GONE);
+                al.setText(alSb);
+
+                // 行3：来源 badge
+                src.setText(c.sourceLabel);
+
+                // 词圈：平台 id 可直取歌词（QQ songmid / 网易云、酷我 songId）
+                boolean canLrc = (OnlineTagApi.SRC_QQ.equals(c.sourceId)
+                        && c.songmid != null && !c.songmid.isEmpty())
+                        || ((OnlineTagApi.SRC_WY.equals(c.sourceId)
+                        || OnlineTagApi.SRC_KUWO.equals(c.sourceId))
+                        && c.songId != null && !c.songId.isEmpty());
+                hasLrc.setVisibility(canLrc ? View.VISIBLE : View.GONE);
+
+                // 图圈：候选自带封面
+                hasCover.setVisibility(c.coverUrl == null || c.coverUrl.isEmpty()
+                        ? View.GONE : View.VISIBLE);
+
+                // 时长 · 时长差
+                StringBuilder sb2 = new StringBuilder();
+                if (c.durationMs > 0) {
+                    sb2.append(OnlineTagApi.fmtDuration(c.durationMs));
+                    if (localDurationSec > 0) {
+                        int diff = Math.abs(localDurationSec - (int) (c.durationMs / 1000));
+                        sb2.append(" 时长差 ").append(diff).append("秒");
+                    }
+                }
+                meta.setText(sb2.toString());
+
+                // 封面缩略图：低清 URL 异步加载（tag 防复用错位；失败占位）
+                final String thumbUrl = OnlineTagApi.thumbUrlOf(c);
+                cover.setTag(thumbUrl);
+                if (thumbUrl == null) {
+                    cover.setImageResource(R.drawable.wyy_cover_blank_small);
+                } else {
+                    Bitmap cached = thumbCache.get(thumbUrl);
+                    if (cached != null) {
+                        cover.setImageBitmap(cached);
+                    } else {
+                        cover.setImageResource(R.drawable.wyy_cover_blank_small);
+                        Thread th = new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                final Bitmap bm = decodeThumb(
+                                        OnlineTagApi.downloadImage(thumbUrl));
+                                if (bm == null) {
+                                    return; // 失败保持占位
+                                }
+                                thumbCache.put(thumbUrl, bm);
+                                mainHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        // 仅当该行未被复用到别的候选时回填
+                                        if (thumbUrl.equals(cover.getTag())) {
+                                            cover.setImageBitmap(bm);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                        th.setDaemon(true);
+                        th.start();
+                    }
+                }
+                return v;
+            }
+        };
+        // 不用 setAdapter：AlertDialog 的列表项点击框架强制关窗（footer
+        // “加载更多”会误关）。自建 ListView 走 setView，点击自管：
+        // footer 行只扩充列表不关窗，普通行选中应用并手动 dismiss
+        android.widget.ListView lv = new android.widget.ListView(this);
+        lv.setDivider(null);
+        lv.setAdapter(adapter);
+        final AlertDialog dlg = new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("匹配结果 " + candidates.size() + " 条")
+                .setView(lv)
+                .setNegativeButton("取消", null)
+                .show();
+        DialogDim.attach(this, dlg);
+        lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(android.widget.AdapterView<?> parent, View view,
+                                    int position, long id) {
+                if (position >= visible[0]) {
+                    // footer：再释放一批，不关窗；行数增多后重算列表高度（仍封顶）
+                    visible[0] = Math.min(visible[0] + PAGE, candidates.size());
+                    adapter.notifyDataSetChanged();
+                    fitMatchListHeight(lv);
+                    return;
+                }
+                dlg.dismiss();
+                applyCandidate(candidates.get(position));
+            }
+        });
+        // show 后写回高度（custom 槽强改 MATCH_PARENT 的同一问题）
+        fitMatchListHeight(lv);
+    }
+
+    /** 候选列表高度自适应：按内容自然展开，下限 40% 屏高（短列表也撑起可观的
+     *  弹窗，不再两三条结果就缩成一小块）、上限 75% 屏高（长列表在弹窗内滚动）。
+     *  量高走 ListView 的 AT_MOST(上限) 正规路径（measureHeightOfChildren 按上限
+     *  截断，结果= min(内容高, 上限)；UNSPECIFIED(0) 路径在部分系统会按 0 截断
+     *  量出极小值，弹窗塌成一条缝——已踩过）；footer 加载更多后重算 */
+    private void fitMatchListHeight(android.widget.ListView lv) {
+        ViewGroup.LayoutParams lp = lv.getLayoutParams();
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int cap = (int) (sh * 0.75f);
+        int floor = (int) (sh * 0.40f);
+        // 宽度 AT_MOST 屏宽：行内均为单行文本，行高不受宽度影响
+        lv.measure(View.MeasureSpec.makeMeasureSpec(
+                        getResources().getDisplayMetrics().widthPixels, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
+        int h = Math.max(Math.min(lv.getMeasuredHeight(), cap), floor);
+        if (lp == null) {
+            lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h);
+        } else {
+            lp.height = h;
+        }
+        lv.setLayoutParams(lp);
+    }
+
+    /** 候选应用到表单（不落盘！用户核对后手动保存）。增量填入：源没提供
+     *  的字段不动表单；改动的字段标签追加红色「（已修改）」标记（markModified，
+     *  Toast 与标签双提示）；歌词后台自动拉（平台 id 直取 → 酷狗/lrclib 兑底）；
+     *  封面后台下载（网易云先二次查 picUrl），失败静默降级不阻断文本字段 */
+    private void applyCandidate(final OnlineTagApi.Candidate c) {
+        // 逐字段填入并收集实际改动（值非空且与表单当前不同才算改）。
+        // 先清全部标记：标记只反映本次匹配的改动
+        java.util.List<String> changed = new java.util.ArrayList<>();
+        clearModifiedMarks();
+        if (not(c.title) && fillIfChanged(titleEt, c.title)) {
+            changed.add("歌名");
+            markModified(R.id.tagedit_label_title, true);
+        }
+        if (not(c.artist) && fillIfChanged(artistEt, c.artist)) {
+            changed.add("歌手");
+            markModified(R.id.tagedit_label_artist, true);
+        }
+        if (not(c.album) && fillIfChanged(albumEt, c.album)) {
+            changed.add("专辑");
+            markModified(R.id.tagedit_label_album, true);
+        }
+        if (not(c.albumArtist) && fillIfChanged(albumArtistEt, c.albumArtist)) {
+            changed.add("专辑艺术家");
+            markModified(R.id.tagedit_label_album_artist, true);
+        }
+        if (not(c.year) && fillIfChanged(yearEt, c.year)) {
+            changed.add("年份");
+            markModified(R.id.tagedit_label_year, true);
+        }
+        if (not(c.trackNo) && fillIfChanged(trackEt, c.trackNo)) {
+            changed.add("音轨");
+            markModified(R.id.tagedit_label_track, true);
+        }
+        if (not(c.disc) && fillIfChanged(discEt, c.disc)) {
+            changed.add("碟片");
+            markModified(R.id.tagedit_label_disc, true);
+        }
+        if (not(c.genre) && fillIfChanged(genreEt, c.genre)) {
+            changed.add("流派");
+            markModified(R.id.tagedit_label_genre, true);
+        }
+        if (not(c.artist) && fillIfChanged(artistEt, c.artist)) {
+            changed.add("歌手");
+        }
+        if (not(c.album) && fillIfChanged(albumEt, c.album)) {
+            changed.add("专辑");
+        }
+        if (not(c.albumArtist) && fillIfChanged(albumArtistEt, c.albumArtist)) {
+            changed.add("专辑艺术家");
+        }
+        if (not(c.year) && fillIfChanged(yearEt, c.year)) {
+            changed.add("年份");
+        }
+        if (not(c.trackNo) && fillIfChanged(trackEt, c.trackNo)) {
+            changed.add("音轨");
+        }
+        if (not(c.disc) && fillIfChanged(discEt, c.disc)) {
+            changed.add("碟片");
+        }
+        if (not(c.genre) && fillIfChanged(genreEt, c.genre)) {
+            changed.add("流派");
+        }
+        String msg;
+        if (changed.isEmpty()) {
+            msg = "内容一致，未修改任何字段";
+        } else {
+            StringBuilder sb = new StringBuilder("已修改：");
+            for (int i = 0; i < changed.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(changed.get(i));
+            }
+            sb.append("，核对后点保存");
+            msg = sb.toString();
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        // QQ 候选：详情二次请求补 碟片/音轨（搜索接口不返回；musicu.fcg 未加签模块，
+        // 固定 u.y.qq.com 不随自定义搜索地址；词曲作者模块已加签名墙不做）。
+        // 回调已在主线程，按增量规则只填空位，补到才 Toast
+        if (OnlineTagApi.SRC_QQ.equals(c.sourceId) && not(c.songmid)) {
+            OnlineTagApi.fetchQqDetailAsync(this, c.songmid,
+                    new OnlineTagApi.QqDetailCallback() {
+                        @Override
+                        public void onResult(String disc, String trackNo) {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
+                            java.util.List<String> added = new java.util.ArrayList<>();
+                            if (not(disc) && fillIfChanged(discEt, disc)) {
+                                added.add("碟片");
+                                markModified(R.id.tagedit_label_disc, true);
+                            }
+                            if (not(trackNo) && fillIfChanged(trackEt, trackNo)) {
+                                added.add("音轨");
+                                markModified(R.id.tagedit_label_track, true);
+                            }
+                            if (!added.isEmpty()) {
+                                StringBuilder s2 = new StringBuilder("已补充：");
+                                for (int i = 0; i < added.size(); i++) {
+                                    if (i > 0) {
+                                        s2.append('、');
+                                    }
+                                    s2.append(added.get(i));
+                                }
+                                Toast.makeText(TagEditActivity.this,
+                                        s2.toString(), Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+        }
+        // 歌词后台自动拉：QQ/网易云/酷我候选按平台 id 直取，
+        // 其余（iTunes/Deezer/酷狗）走酷狗歌词搜索 → lrclib 兜底
+        OnlineLrcApi.fetchForCandidateAsync(this, c,
+                new OnlineLrcApi.LrcCallback() {
+                    @Override
+                    public void onResult(java.util.List<OnlineLrcApi.LrcCandidate> list) {
+                        if (isFinishing() || isDestroyed() || list.isEmpty()) {
+                            return;
+                        }
+                        final String lrc = list.get(0).lrc;
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isFinishing() || isDestroyed()) {
+                                    return;
+                                }
+                                lyricsEt.setText(lrc);
+                                markModified(R.id.tagedit_label_lyrics, true);
+                                Toast.makeText(TagEditActivity.this,
+                                        "已自动匹配歌词 " + OnlineLrcApi.lrcLineCount(lrc)
+                                                + " 行", Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
+                });
+        // 封面：网易云二次查 picUrl；然后下载字节进待写入状态
+        final String direct = c.coverUrl;
+        final String srcId = c.sourceId;
+        final String songId = c.songId;
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                String url = direct;
+                if (url == null && OnlineTagApi.SRC_WY.equals(srcId) && songId != null) {
+                    url = OnlineTagApi.fetchWyCoverUrl(
+                            OnlineTagApi.baseUrl(TagEditActivity.this, srcId), songId);
+                }
+                final byte[] bytes = url == null ? null : toJpeg(OnlineTagApi.downloadImage(url));
+                if (bytes == null) {
+                    return; // 封面失败不提示（文本已填入，静默降级）
+                }
+                final Bitmap prev = decodePreview(bytes);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        pendingCover = bytes;
+                        coverState = COVER_CHANGED;
+                        if (prev != null) {
+                            coverIv.setImageBitmap(prev);
+                        }
+                        updateCoverStatus("已匹配封面，保存时写入");
+                        markModified(R.id.tagedit_label_cover, true);
+                    }
+                });
+            }
+        });
+    }
+
+    /** 表单字段标签 id 集合（打/清「（已修改）」标记用） */
+    private static final int[] FIELD_LABEL_IDS = {
+            R.id.tagedit_label_title, R.id.tagedit_label_artist, R.id.tagedit_label_album,
+            R.id.tagedit_label_album_artist, R.id.tagedit_label_year, R.id.tagedit_label_track,
+            R.id.tagedit_label_disc, R.id.tagedit_label_genre, R.id.tagedit_label_composer,
+            R.id.tagedit_label_lyricist, R.id.tagedit_label_arranger, R.id.tagedit_label_comment,
+            R.id.tagedit_label_lyrics, R.id.tagedit_label_cover};
+
+    /** 字段标签打/清「（已修改）」标记：本次匹配改动过的字段，其标签后追加
+     *  红色“（已修改）”（Toast 一闪而过，标签上的标记可慢慢核对，
+     *  保留到下次匹配或离开页面）；清除时恢复原标签文字 */
+    private void markModified(int labelId, boolean modified) {
+        TextView label = findViewById(labelId);
+        if (label == null) {
+            return;
+        }
+        final String suffix = "（已修改）";
+        String t = label.getText().toString();
+        boolean marked = t.endsWith(suffix);
+        if (modified == marked) {
+            return;
+        }
+        if (!modified) {
+            label.setText(t.substring(0, t.length() - suffix.length()));
+            return;
+        }
+        android.text.SpannableString ss = new android.text.SpannableString(t + suffix);
+        ss.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.neteas_red)),
+                t.length(), ss.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setText(ss);
+    }
+
+    /** 清全部字段标签的「（已修改）」标记（应用新候选前重置，
+     *  标记只反映本次匹配的改动） */
+    private void clearModifiedMarks() {
+        for (int id : FIELD_LABEL_IDS) {
+            markModified(id, false);
+        }
+    }
+
+    /** 空值检查（源没提供的字段不动表单） */
+    private static boolean not(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
+    /** 候选值与表单当前值不同才填入；返回是否真的改动（回执“已修改”清单用） */
+    private boolean fillIfChanged(EditText et, String value) {
+        String cur = et.getText().toString().trim();
+        if (value.trim().equals(cur)) {
+            return false;
+        }
+        et.setText(value);
+        return true;
     }
 
     // ==================== 保存 ====================

@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
@@ -63,6 +64,10 @@ public class NowPlayingActivity extends AppCompatActivity
     /** 静音前的媒体音量（恢复用；0 时回退中值） */
     private int lastVolume = 0;
     private PopupWindow playlistPopup;
+    /** 歌词字号持久化键（“更多-歌词字号”调节，进页应用） */
+    private static final String KEY_LRC_FONT_SP = "lrc_page_font_sp";
+    /** 歌词字号默认值（LrcView 常规行 16dp 同值） */
+    private static final int DEFAULT_LRC_FONT_SP = 16;
 
     /** 唱片区基准尺寸（dp）：disc_area 为 276dp 方形（唱片+唱臂同层） */
     private static final float DISC_AREA_DP = 276f;
@@ -273,8 +278,12 @@ public class NowPlayingActivity extends AppCompatActivity
         findViewById(R.id.now_playing_iv_share).setOnClickListener(this);
         soundIv = findViewById(R.id.now_playing_iv_sound);
         soundIv.setOnClickListener(this);
-        moreIv = findViewById(R.id.now_playing_iv_more);
-        moreIv.setOnClickListener(this);
+         moreIv = findViewById(R.id.now_playing_iv_more);
+         moreIv.setOnClickListener(this);
+         // 歌词字号：进页应用持久化的偏好（“更多-歌词字号”调节）。
+         // 初始化顺位在 loadLyrics 前，首次 setLrcText 直接按新字号布局
+         lrcView.setLrcTextSizeSp(getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                 .getInt(KEY_LRC_FONT_SP, DEFAULT_LRC_FONT_SP));
         findViewById(R.id.now_playing_iv_playlist).setOnClickListener(this);
         playIv.setOnClickListener(this);
 
@@ -645,7 +654,7 @@ public class NowPlayingActivity extends AppCompatActivity
                 toggleSkin();
                 break;
             case R.id.now_playing_iv_more:
-                showFileDetails();
+                showMoreMenu();
                 break;
             default:
                 break;
@@ -814,7 +823,7 @@ public class NowPlayingActivity extends AppCompatActivity
         if (f != null && f.exists()) {
             try {
                 uri = androidx.core.content.FileProvider.getUriForFile(this,
-                        "com.starlitme.musicplayer.fileprovider", f);
+                        getPackageName() + ".fileprovider", f);
             } catch (Throwable ignored) {
             }
         }
@@ -933,6 +942,123 @@ public class NowPlayingActivity extends AppCompatActivity
     private void toggleLyricsPage() {
         lyricsMode = !lyricsMode;
         updatePageVisibility();
+    }
+
+    /** 更多菜单：文件详情 / 歌词字号（字号调节数值持久化，进页自动应用） */
+    private void showMoreMenu() {
+        DialogDim.attach(this, new androidx.appcompat.app.AlertDialog.Builder(
+                this, R.style.ThemeOverlay_MusicPlayer_AlertDialog_Dark)
+                .setTitle("更多")
+                .setItems(new String[]{"文件详情", "歌词字号"},
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                if (which == 0) {
+                                    showFileDetails();
+                                } else {
+                                    showLrcFontDialog();
+                                }
+                            }
+                        })
+                .show());
+    }
+
+    /** 歌词字号调节（12~28sp，滑动实时预览并持久化；取消恢复进页时的值）。
+     *  弹窗背景高透（LrcFont 主题 60% 不透明）且不挂 DialogDim 遮罩——
+     *  拖动拉杆时能直接看到后面歌词字号实时变化；
+     *  「字号 xxsp」与标题文字左对齐（布局后实测标题左缘），与拉杆留 12dp */
+    private void showLrcFontDialog() {
+        final android.content.SharedPreferences prefs =
+                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
+        final int opened = prefs.getInt(KEY_LRC_FONT_SP, DEFAULT_LRC_FONT_SP);
+        final String[] label = {opened + ""};
+
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int hPad = (int) (22 * getResources().getDisplayMetrics().density);
+        // 顶部留 12dp：弹窗标题与「字号标签+拉杆」拉开距离
+        box.setPadding(hPad, (int) (12 * getResources().getDisplayMetrics().density),
+                hPad, (int) (8 * getResources().getDisplayMetrics().density));
+        final android.widget.LinearLayout.LayoutParams mp =
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        TextView tv = new TextView(this);
+        tv.setText("字号 " + opened + "sp");
+        tv.setTextSize(14);
+        tv.setTextColor(0xFFF2F2F2);
+        box.addView(tv, mp);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(16); // 12 + 0~16 → 12~28sp
+        sb.setProgress(opened - 12);
+        // 「字号标签 → 拉杆」拉开 12dp 距离
+        android.widget.LinearLayout.LayoutParams sbLp =
+                new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
+        box.addView(sb, sbLp);
+
+        final android.widget.SeekBar.OnSeekBarChangeListener listen =
+                new android.widget.SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(android.widget.SeekBar seekBar,
+                                                  int progress, boolean fromUser) {
+                        int sp = 12 + progress;
+                        label[0] = sp + "";
+                        tv.setText("字号 " + sp + "sp");
+                        prefs.edit().putInt(KEY_LRC_FONT_SP, sp).apply();
+                        lrcView.setLrcTextSizeSp(sp);
+                    }
+
+                    @Override
+                    public void onStartTrackingTouch(android.widget.SeekBar seekBar) {
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(android.widget.SeekBar seekBar) {
+                    }
+                };
+        sb.setOnSeekBarChangeListener(listen);
+        // 不挂 DialogDim 遮罩：35% 压暗会把透出的歌词盖得看不清，
+        // 弹窗自身的淡入淡出动画仍由主题提供（MusicPlayer.DialogFade）
+        final androidx.appcompat.app.AlertDialog dlg =
+                new androidx.appcompat.app.AlertDialog.Builder(
+                        this, R.style.ThemeOverlay_MusicPlayer_AlertDialog_LrcFont)
+                        .setTitle("歌词字号")
+                        .setView(box)
+                        .setPositiveButton("完成", null)
+                        .setNegativeButton("取消", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                // 恢复进页时的值（不保留本次调节）
+                                prefs.edit().putInt(KEY_LRC_FONT_SP, opened).apply();
+                                lrcView.setLrcTextSizeSp(opened);
+                            }
+                        })
+                        .show();
+        // 「字号 xxsp」与标题文字左对齐：布局完成后量标题在窗内的实际左缘
+        //（HyperOS 等厂商主题可能改框架内边距，硬编码不可靠），量完即摘监听
+        box.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        box.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        TextView title = (TextView) dlg.findViewById(
+                                androidx.appcompat.R.id.alertTitle);
+                        if (title == null) {
+                            return; // 拿不到标题（极端主题）：维持原内边距
+                        }
+                        int[] tp = new int[2];
+                        int[] bp = new int[2];
+                        title.getLocationOnScreen(tp);
+                        box.getLocationOnScreen(bp);
+                        int inset = tp[0] + title.getPaddingLeft() - bp[0];
+                        if (inset >= 0 && inset != box.getPaddingLeft()) {
+                            box.setPadding(inset, box.getPaddingTop(),
+                                    Math.max(inset, box.getPaddingRight()),
+                                    box.getPaddingBottom());
+                        }
+                    }
+                });
     }
 
     /** 异步加载当前曲目歌词，完成后主线程更新（切歌竞态按路径丢弃过期结果） */

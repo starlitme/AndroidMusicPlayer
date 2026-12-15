@@ -920,9 +920,9 @@ public class MainActivity extends AppCompatActivity
         pm.getMenu().findItem(0).setIcon(R.drawable.ic_wyy_next);
         pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_playlist);
         pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_collect_playlist);
-        // 音乐标签（开关态才存在）：暂无官方图标，统一并号占位
+        // 音乐标签（开关态才存在）：MDI 官方价格标签图标（开源 Apache 2.0，替换井号占位）
         if (pm.getMenu().findItem(3) != null) {
-            pm.getMenu().findItem(3).setIcon(R.drawable.ic_hash);
+            pm.getMenu().findItem(3).setIcon(R.drawable.ic_mdi_tag);
         }
         setMenuIconsVisible(pm.getMenu());
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -1448,7 +1448,8 @@ public class MainActivity extends AppCompatActivity
         if (cover != null) {
             miniCoverIv.setImageBitmap(cover);
         } else {
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
+            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
         }
     }
 
@@ -1476,7 +1477,8 @@ public class MainActivity extends AppCompatActivity
         }
     }
 
-    /** 底部导航高亮：当前页 Tab 红+粗体；选中 Tab 图标+文字整体轻浮起（弹动动效） */
+    /** 底部导航高亮：当前页 Tab 红+粗体+灰阶胶囊底；
+     *  选中上浮动效当前停用（注释保留，先看纯胶囊底的效果） */
     private void updateNavHighlight() {
         ImageView homeIcon = findViewById(R.id.nav_tab_home_icon);
         TextView homeText = findViewById(R.id.nav_tab_home_text);
@@ -1492,8 +1494,14 @@ public class MainActivity extends AppCompatActivity
         plText.setTextColor(plColor);
         plText.setTypeface(null, showPlaylistPage
                 ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        animateTab(findViewById(R.id.nav_tab_home), !showPlaylistPage);
-        animateTab(findViewById(R.id.nav_tab_playlist), showPlaylistPage);
+        // 选中 Tab 胶囊背景联动（nav_tab_pill_bg 的 state_selected 灰阶胶囊底）
+        View homeTab = findViewById(R.id.nav_tab_home);
+        View plTab = findViewById(R.id.nav_tab_playlist);
+        homeTab.setSelected(!showPlaylistPage);
+        plTab.setSelected(showPlaylistPage);
+        // 上浮动效暂停启用：先看纯胶囊底的效果，恢复时取消注释
+        // animateTab(homeTab, !showPlaylistPage);
+        // animateTab(plTab, showPlaylistPage);
     }
 
     /** 选中 Tab 上浮 3dp（Overshoot 弹一下），未选中回落归位；
@@ -1646,6 +1654,52 @@ public class MainActivity extends AppCompatActivity
         return null;
     }
 
+    /** 「我喜欢的音乐」备份导入（JSON 带 favorite 标记）：
+     *  收藏为空 → 原地恢复（并入默认收藏、去重，不建副本）；
+     *  收藏非空 → 弹窗由用户选"合并进收藏 / 新建副本 / 取消"
+     *  （App 内点红心永远进默认收藏，与"新建副本"的普通歌单无关） */
+    private void importFavoriteBackup(String text) {
+        java.util.List<PlaylistStore.Entry> entries = PlaylistStore.parseJsonEntries(text);
+        if (entries == null) {
+            Toast.makeText(this, "导入失败：不是有效的歌单文件", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (PlaylistStore.isFavoriteEmpty(this)) {
+            // 新装机器导入备份的典型路径：收藏空，直接原地恢复
+            int added = PlaylistStore.mergeIntoFavorite(this, entries);
+            Toast.makeText(this, "已恢复到收藏「" + PlaylistStore.FAVORITE_NAME
+                    + "」，共 " + added + " 首", Toast.LENGTH_LONG).show();
+            reloadPlaylists();
+            return;
+        }
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("恢复「" + PlaylistStore.FAVORITE_NAME + "」")
+                .setMessage("当前收藏已有内容。并入收藏会自动跳过重复歌曲"
+                        + "（备份共 " + entries.size() + " 首），"
+                        + "也可新建独立歌单保留两份。")
+                .setPositiveButton("合并进收藏", (d, w) -> {
+                    int added = PlaylistStore.mergeIntoFavorite(this, entries);
+                    int skipped = entries.size() - added;
+                    String msg = added > 0
+                            ? "已并入收藏，新增 " + added + " 首"
+                            + (skipped > 0 ? "，跳过重复 " + skipped + " 首" : "")
+                            : "收藏里都已有，未新增";
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    reloadPlaylists();
+                })
+                .setNeutralButton("新建副本", (d, w) -> {
+                    PlaylistStore.Playlist p = PlaylistStore.importAny(this, text, null);
+                    if (p != null) {
+                        Toast.makeText(this, "已导入「" + p.name + "」，共 "
+                                + p.entries.size() + " 首", Toast.LENGTH_LONG).show();
+                        reloadPlaylists();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -1669,17 +1723,31 @@ public class MainActivity extends AppCompatActivity
                 if (uris.size() == 1) {
                     // 单文件：沿用详细回执（歌单名/曲目数/失败原因）
                     try {
+                        String text = readTextFromUri(uris.get(0));
+                        // 收藏标记备份（本 App 导出的默认歌单）：走恢复分流——
+                        // 收藏为空原地恢复；非空弹窗由用户选合并/新建副本
+                        if (PlaylistStore.isFavoriteJson(text)) {
+                            importFavoriteBackup(text);
+                            return;
+                        }
                         PlaylistStore.Playlist p = PlaylistStore.importAny(
-                                this, readTextFromUri(uris.get(0)),
-                                queryFileName(uris.get(0)));
+                                this, text, queryFileName(uris.get(0)));
                         if (p == null) {
                             Toast.makeText(this, "导入失败：不是有效的歌单文件"
                                     + "（支持 JSON / M3U / M3U8 / TXT / CSV）",
                                     Toast.LENGTH_LONG).show();
                         } else if (p.importCount > 1) {
                             // 批量合集（多选导出的整包）：按导入总数回执
-                            Toast.makeText(this, "已导入 " + p.importCount + " 个歌单",
+                            //（合集里的收藏备份若已原地恢复，计入且注明）
+                            Toast.makeText(this, "已导入 " + p.importCount + " 个歌单"
+                                    + (p.restoredFavorite ? "（含恢复到收藏）" : ""),
                                     Toast.LENGTH_LONG).show();
+                            reloadPlaylists();
+                        } else if (p.restoredFavorite) {
+                            // 合集内仅一份收藏备份且收藏为空：纯恢复回执
+                            Toast.makeText(this, "已恢复到收藏「"
+                                    + PlaylistStore.FAVORITE_NAME + "」，共 "
+                                    + p.entries.size() + " 首", Toast.LENGTH_LONG).show();
                             reloadPlaylists();
                         } else {
                             Toast.makeText(this, "已导入「" + p.name + "」，共 "
@@ -1699,8 +1767,22 @@ public class MainActivity extends AppCompatActivity
                 int fileFail = 0;
                 for (android.net.Uri uri : uris) {
                     try {
+                        String text = readTextFromUri(uri);
+                        // 收藏标记 + 收藏为空：多文件场景不弹窗，直接原地恢复
+                        //（备份整包首次搬家的典型路径）
+                        if (PlaylistStore.isFavoriteJson(text)
+                                && PlaylistStore.isFavoriteEmpty(this)) {
+                            java.util.List<PlaylistStore.Entry> es =
+                                    PlaylistStore.parseJsonEntries(text);
+                            if (es != null) {
+                                PlaylistStore.mergeIntoFavorite(this, es);
+                                fileOk++;
+                                imported++;
+                                continue;
+                            }
+                        }
                         PlaylistStore.Playlist p = PlaylistStore.importAny(
-                                this, readTextFromUri(uri), queryFileName(uri));
+                                this, text, queryFileName(uri));
                         if (p == null) {
                             fileFail++;
                         } else {
@@ -2264,8 +2346,9 @@ public class MainActivity extends AppCompatActivity
     }
 
     /** 歌单行三点菜单：重命名 / 导出 / 删除（默认歌单不可改不可删，只留导出）。
-     *  图标：导出=官方分享箭头（ic_wyy_share）、删除=官方删除（ic_wyy_delete）；
-     *  重命名暂无官方图标不配（拒绝自绘）；tint 规则与曲库三点菜单同款（日夜自适应） */
+     *  图标：导出=官方分享箭头（ic_wyy_share）、删除=官方删除（ic_wyy_delete）、
+     *  重命名=MDI 官方歌单编辑（ic_mdi_playlist_edit，开源 Apache 2.0）；
+     *  tint 规则与曲库三点菜单同款（日夜自适应） */
     private void showPlaylistItemMenu(View anchor, final PlaylistStore.Playlist p) {
         androidx.appcompat.widget.PopupMenu pm =
                 new androidx.appcompat.widget.PopupMenu(this, anchor);
@@ -2278,9 +2361,9 @@ public class MainActivity extends AppCompatActivity
         if (pm.getMenu().findItem(2) != null) {
             pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_delete);
         }
-        // 重命名：暂无官方图标，统一并号占位
+        // 重命名：MDI 官方 playlist-edit（歌单线+铅笔，替换井号占位）
         if (pm.getMenu().findItem(0) != null) {
-            pm.getMenu().findItem(0).setIcon(R.drawable.ic_hash);
+            pm.getMenu().findItem(0).setIcon(R.drawable.ic_mdi_playlist_edit);
         }
         setMenuIconsVisible(pm.getMenu());
         pm.setOnMenuItemClickListener(new androidx.appcompat.widget.PopupMenu.OnMenuItemClickListener() {

@@ -3,7 +3,7 @@
      左端黑胶唱片圆盘凸出（半嵌），右端对称位置圆角收边。内容结构
      与 view_mini_bar 一致（黑胶旋转/跑马灯/按钮组），差异在外形：
      - 不再通栏贴底，改为悬浮：layout_gravity=bottom|center_horizontal，
-       marginBottom=80dp（让开悬浮底部导航 64dp + 8dp 底边距 + 8dp 间隙；
+       paddingBottom=76dp（让开悬浮底部导航 60dp + 8dp 底边距 + 8dp 间隙；
        组内页/歌单详情页无底栏，Java 侧 setPaddingRelative 覆盖为 16dp）
      - 背景胶囊 drawable（floating_mini_bar_bg）：左端圆形收口内嵌黑胶、
        右端半圆对称；实际用整体圆角矩形（高 62dp → 圆角 31dp 全胶囊）+ 阴影 -->
@@ -15,7 +15,7 @@
         android:layout_gravity="bottom"
     android:paddingLeft="10dp"
     android:paddingRight="10dp"
-        android:paddingBottom="80dp"
+        android:paddingBottom="76dp"
         android:id="@+id/floating_mini_bar_root"
         android:clipToPadding="false"
         android:clipChildren="false">
@@ -53,7 +53,7 @@
                     android:layout_height="34.7dp"
                     android:layout_gravity="center"
                     android:id="@+id/mini_bar_cover"
-                    android:src="@drawable/wyy_cover_blank"
+                    android:src="@drawable/wyy_cover_blank_small"
                     android:scaleType="centerCrop"
                     app:shapeAppearanceOverlay="@style/CircleImage"
                     android:contentDescription="@null"/>

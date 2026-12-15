@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 候选行来源标签 badge：淡红底圆角胶囊（btn_cover_action_primary 同色调），
+     配 neteas_red 文字 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#1FDE6447"/>
+    <corners android:radius="10dp"/>
+</shape>

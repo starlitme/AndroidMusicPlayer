@@ -7,7 +7,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -50,8 +49,11 @@ public class StatusBarLrcService extends Service {
     public static final int DEFAULT_Y_DP = 4;
     public static final int DEFAULT_MARGIN_X_DP = 16;
     public static final float DEFAULT_WIDTH = 0.8f;
-    public static final int DEFAULT_FONT_SP = 13;
+    public static final int DEFAULT_FONT_SP = 13; // 默认 13sp（滑杆 1sp 步进，10~22）
     public static final int DEFAULT_COLOR = 0xFFFFFFFF;
+    /** 背景胶囊常驻开关（开=悬浮条始终带半透明胶囊底；关=仅设置页配置
+     *  展开的预览态显示，便于定位）；白背景/花色壁纸下文字可读性增强 */
+    public static final String KEY_SB_LRC_PILL = "sb_lrc_pill";
     /** 设置页「配置」是否展开（展开=预览模式，悬浮条显示胶囊底便于定位） */
     public static final String KEY_SB_LRC_CFG_OPEN = "sb_lrc_cfg_open";
 
@@ -67,13 +69,15 @@ public class StatusBarLrcService extends Service {
             new SharedPreferences.OnSharedPreferenceChangeListener() {
                 @Override
                 public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
-                    if (KEY_SB_LRC_CFG_OPEN.equals(key)) {
-                        applyPreview();
-                    } else if (KEY_SB_LRC_Y.equals(key) || KEY_SB_LRC_MARGIN_X.equals(key)
-                            || KEY_SB_LRC_WIDTH.equals(key) || KEY_SB_LRC_FONT.equals(key)
-                            || KEY_SB_LRC_COLOR.equals(key)) {
-                        applyStyle();
-                    }
+                if (KEY_SB_LRC_CFG_OPEN.equals(key)) {
+                    applyPreview();
+                } else if (KEY_SB_LRC_PILL.equals(key)) {
+                    applyPreview();
+                } else if (KEY_SB_LRC_Y.equals(key) || KEY_SB_LRC_MARGIN_X.equals(key)
+                        || KEY_SB_LRC_WIDTH.equals(key) || KEY_SB_LRC_FONT.equals(key)
+                        || KEY_SB_LRC_COLOR.equals(key)) {
+                    applyStyle();
+                }
                 }
             };
 
@@ -213,7 +217,9 @@ public class StatusBarLrcService extends Service {
         applyTextStyle();
     }
 
-    /** 应用保存的字号/颜色（挂窗时与调节时共用，杜绝先默认后跳变） */
+    /** 应用保存的字号/颜色（挂窗时与调节时共用，杜绝先默认后跳变）。
+     *  可读性靠单向阴影；亮背景/花色壁纸看不清时用设置页「背景胶囊」
+     *  开关解决（常驻半透明底），文字本身不做描边 */
     private void applyTextStyle() {
         SharedPreferences p = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
         lrcText.setTextSize(p.getInt(KEY_SB_LRC_FONT, DEFAULT_FONT_SP));
@@ -260,19 +266,22 @@ public class StatusBarLrcService extends Service {
     }
 
     /** 预览模式：设置页「配置」展开时显示半透明胶囊底便于定位；
-     *  未播放时额外挂占位歌词（否则没有位置参考），播放中仍用真实当前句 */
+     *  未播放时额外挂占位歌词（否则没有位置参考），播放中仍用真实当前句。
+     *  背景胶囊开关打开时：无论预览与否常驻胶囊底（用户主动选择的常显样式） */
     private void applyPreview() {
         if (lrcText == null) {
             return;
         }
-        boolean preview = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(KEY_SB_LRC_CFG_OPEN, false);
-        if (preview && lrcText.getBackground() == null) {
+        SharedPreferences p = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
+        boolean preview = p.getBoolean(KEY_SB_LRC_CFG_OPEN, false);
+        boolean pillOn = p.getBoolean(KEY_SB_LRC_PILL, false);
+        boolean showPill = preview || pillOn;
+        if (showPill && lrcText.getBackground() == null) {
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0x42000000);
             bg.setCornerRadius(dp(14));
             lrcText.setBackground(bg);
-        } else if (!preview && lrcText.getBackground() != null) {
+        } else if (!showPill && lrcText.getBackground() != null) {
             lrcText.setBackground(null);
         }
         if (preview && !playingVisible) {
@@ -311,5 +320,6 @@ public class StatusBarLrcService extends Service {
             added = false;
         }
         super.onDestroy();
-    }
+}
+
 }

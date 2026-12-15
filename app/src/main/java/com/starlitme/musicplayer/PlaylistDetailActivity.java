@@ -300,7 +300,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             if (cover != null) {
                 miniCoverIv.setImageBitmap(cover);
             } else {
-                miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+                // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
+                miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
             }
         }
     }

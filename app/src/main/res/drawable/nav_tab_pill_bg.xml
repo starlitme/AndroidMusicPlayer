@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 底部导航 Tab 选中背景：与 TAB 栏同款全胶囊造型（52dp 高、26dp 全圆角），
+     无点击涟漪；选中态为比栏底深/浅一档的纯色胶囊（日间淡灰/夜间淡白，
+     见 colors.xml nav_tab_pill_sel），未选中透明 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/nav_tab_pill_sel"/>
+            <corners android:radius="26dp"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent"/>
+        </shape>
+    </item>
+</selector>

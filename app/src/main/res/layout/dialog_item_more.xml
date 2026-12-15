@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 候选列表“加载更多”footer 行：居中红字按钮行（点击再载 5 条直到全部），
+     与来源 badge 同红色系 -->
+<TextView
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:gravity="center"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@color/neteas_red"
+        android:background="?attr/selectableItemBackground"
+        android:id="@+id/match_item_more"/>

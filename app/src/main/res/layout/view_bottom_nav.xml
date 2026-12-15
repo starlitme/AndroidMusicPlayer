@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 悬浮底部导航（胶囊造型，与悬浮迷你栏同风格）：曲库 | 歌单 两个大 Tab。
       - 图标在上、文字在下（垂直排列），选中态（红字粗体+图标红）由 Java 控制，
-        选中 Tab 图标+文字整体轻微上浮（浮起动效）
+        选中 Tab 图标+文字整体轻微上浮（浮起动效）+ 灰阶胶囊背景
+        （nav_tab_pill_bg selector state_selected，与 TAB 栏同款全胶囊造型，
+        无涟漪）；胶囊纵向留 4dp 边距不顶胶囊圆角，横向留 3dp
       - 收窄居中：整条 wrap_content 由 activity_main 底部居中悬浮，每个 Tab 定宽
         92dp，两 Tab 紧凑相邻，不再拉伸全屏宽
-      - 64dp 高全胶囊（floating_nav_bar_bg 圆角 32dp），elevation 6dp；
-      - Tab 无点击涟漪背景（selectableItemBackground 已去除），点击仅切高亮+浮起 -->
+      - 60dp 高全胶囊（floating_nav_bar_bg 圆角 30dp，与悬浮迷你栏胶囊等高），elevation 6dp -->
 <LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="wrap_content"
-        android:layout_height="64dp"
+        android:layout_height="60dp"
         android:orientation="horizontal"
         android:background="@drawable/floating_nav_bar_bg"
         android:elevation="6dp"
@@ -18,8 +19,13 @@
     <LinearLayout
             android:layout_width="92dp"
             android:layout_height="match_parent"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
             android:orientation="vertical"
             android:gravity="center"
+            android:background="@drawable/nav_tab_pill_bg"
             android:id="@+id/nav_tab_home">
 
         <ImageView
@@ -44,8 +50,13 @@
     <LinearLayout
             android:layout_width="92dp"
             android:layout_height="match_parent"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:layout_marginLeft="3dp"
+            android:layout_marginRight="3dp"
             android:orientation="vertical"
             android:gravity="center"
+            android:background="@drawable/nav_tab_pill_bg"
             android:id="@+id/nav_tab_playlist">
 
         <ImageView

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug source set 资源覆盖（优先级高于 main）：debug 包 applicationId 带
+     .debug 后缀（见 app/build.gradle），与 release 包同时安装时桌面图标名称
+     可区分，媒体通知/系统媒体控制里的应用名同样生效 -->
+<resources>
+    <string name="app_name">Music Player Debug</string>
+</resources>

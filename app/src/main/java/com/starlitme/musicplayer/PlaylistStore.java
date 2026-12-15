@@ -79,6 +79,11 @@ public final class PlaylistStore {
         /** 导入回执计数（transient 不落盘）：批量合集一次导入的歌单总数，
          *  UI toast 区分单/批展示用 */
         public transient int importCount;
+        /** 导入时 JSON 携带的收藏标记（transient 不落盘）：导出默认歌单时写入
+         *  favorite:true，导入分流用（收藏空 → 原地恢复，不建带后缀副本） */
+        public transient boolean favoriteMark;
+        /** 导入回执：本次导入包含“收藏标记备份的原地恢复”（transient 不落盘） */
+        public transient boolean restoredFavorite;
     }
 
     // ==================== 读写 ====================
@@ -311,12 +316,17 @@ public final class PlaylistStore {
         }
     }
 
-    /** 歌单 → JSON 对象（自家单歌单导出结构；批量合集复用同构） */
-    private static JSONObject playlistToJson(Playlist p) throws org.json.JSONException {
+    /** 歌单 → JSON 对象（自家单歌单导出结构；批量合集复用同构）。
+     *  默认歌单额外写入 favorite:true（导入端据此识别“收藏备份”）；
+     *  包级可见：单测直接调用 */
+    static JSONObject playlistToJson(Playlist p) throws org.json.JSONException {
         JSONObject root = new JSONObject();
         root.put("format", "musicplayer-playlist");
         root.put("version", 1);
         root.put("name", p.name);
+        if (isFavorite(p)) {
+            root.put("favorite", true);
+        }
         root.put("createdAt", p.createdAt);
         root.put("color", String.valueOf(p.color));
         if (p.cover != null) {
@@ -380,7 +390,10 @@ public final class PlaylistStore {
     }
 
     /** 批量导入（自家合集格式）：逐个歌单新建副本（id 重生成、同名加后缀），
-     *  一次落盘；返回首个歌单，importCount=本次导入总数（回执展示用） */
+     *  一次落盘；返回首个歌单，importCount=本次导入总数（回执展示用）。
+     *  特例：带收藏标记的歌单（默认歌单导出备份）在收藏当前为空时原地恢复
+     *  ——整份并入默认收藏（stableKey 去重）不建副本；收藏非空则照旧新建
+     *  副本（名字自动加后缀，不覆盖、不弹窗打扰） */
     public static Playlist importJsonBatch(Context c, String json) {
         try {
             JSONObject root = new JSONObject(json);
@@ -393,9 +406,23 @@ public final class PlaylistStore {
             }
             List<Playlist> all = loadAll(c);
             java.util.Set<String> names = new java.util.HashSet<>();
+            Playlist fav = null;
             for (Playlist p : all) {
                 names.add(p.name);
+                if (FAVORITE_ID.equals(p.id)) {
+                    fav = p;
+                }
             }
+            // 收藏标记备份的自动恢复条件：收藏当前为空（新装机器导入备份的
+            // 典型场景）；favKeys 用于并入去重
+            boolean favRecoverable = fav != null && fav.entries.isEmpty();
+            java.util.Set<String> favKeys = new java.util.HashSet<>();
+            if (fav != null) {
+                for (Entry e : fav.entries) {
+                    favKeys.add(e.stableKey);
+                }
+            }
+            boolean favMerged = false;
             // 按文件内顺序收集后整批插到头部（逐个 add(0) 会把首个歌单倒到最后）
             List<Playlist> imported = new ArrayList<>();
             Playlist first = null;
@@ -403,6 +430,21 @@ public final class PlaylistStore {
             for (int i = 0; i < ps.length(); i++) {
                 Playlist p = playlistFromJson(ps.getJSONObject(i));
                 if (p == null) {
+                    continue;
+                }
+                if (p.favoriteMark && favRecoverable) {
+                    // 收藏备份 + 收藏为空：原地整份恢复（不建副本、不占名字）
+                    for (Entry e : p.entries) {
+                        if (e.stableKey != null && !e.stableKey.isEmpty()
+                                && favKeys.add(e.stableKey)) {
+                            fav.entries.add(e);
+                        }
+                    }
+                    favMerged = true;
+                    count++;
+                    if (first == null) {
+                        first = fav;
+                    }
                     continue;
                 }
                 p.name = uniqueName(names, p.name);
@@ -416,13 +458,80 @@ public final class PlaylistStore {
             if (first == null) {
                 return null;
             }
-            all.addAll(0, imported);
-            saveAll(c, all);
+            if (!imported.isEmpty()) {
+                all.addAll(0, imported);
+            }
+            saveAll(c, all); // 收藏恢复也要落盘（无新增时 saveAll 幂等无害）
             first.importCount = count;
+            first.restoredFavorite = favMerged;
             return first;
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /** 单歌单 JSON 是否带收藏标记（导入预分流：收藏空时可原地恢复） */
+    public static boolean isFavoriteJson(String text) {
+        try {
+            JSONObject root = new JSONObject(text);
+            return "musicplayer-playlist".equals(root.optString("format"))
+                    && root.optBoolean("favorite", false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 解析单歌单 JSON 的条目（不落盘；收藏标记备份的预解析用），失败返回 null */
+    public static List<Entry> parseJsonEntries(String text) {
+        try {
+            Playlist p = playlistFromJson(new JSONObject(text));
+            return p == null ? null : p.entries;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 默认收藏歌单当前是否为空（导入分流：空 → 带标记备份直接原地恢复） */
+    public static boolean isFavoriteEmpty(Context c) {
+        for (Playlist p : loadAll(c)) {
+            if (FAVORITE_ID.equals(p.id)) {
+                return p.entries.isEmpty();
+            }
+        }
+        return true; // 理论不可达：loadAll 的 ensureFavorite 保证收藏存在
+    }
+
+    /** 合并条目进默认收藏歌单（按 stableKey 去重、重复跳过），返回实际新增条数 */
+    public static int mergeIntoFavorite(Context c, List<Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return 0;
+        }
+        List<Playlist> all = loadAll(c);
+        Playlist fav = null;
+        for (Playlist p : all) {
+            if (FAVORITE_ID.equals(p.id)) {
+                fav = p;
+                break;
+            }
+        }
+        if (fav == null) {
+            return 0; // 理论不可达
+        }
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (Entry e : fav.entries) {
+            keys.add(e.stableKey);
+        }
+        int added = 0;
+        for (Entry e : entries) {
+            if (e.stableKey != null && !e.stableKey.isEmpty() && keys.add(e.stableKey)) {
+                fav.entries.add(e);
+                added++;
+            }
+        }
+        if (added > 0) {
+            saveAll(c, all);
+        }
+        return added;
     }
 
     /** JSON 对象 → 歌单（id 重生成、字段宽表解析；不落盘不查重），
@@ -435,6 +544,7 @@ public final class PlaylistStore {
             Playlist p = new Playlist();
             p.id = UUID.randomUUID().toString();
             p.name = root.optString("name", "导入歌单");
+            p.favoriteMark = root.optBoolean("favorite", false);
             p.createdAt = root.optLong("createdAt", System.currentTimeMillis());
             try {
                 p.color = Integer.parseInt(root.optString("color",

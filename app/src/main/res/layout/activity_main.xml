@@ -356,14 +356,16 @@
                     android:layout_height="0dp"
                     android:layout_weight="1">
 
-                <!-- 满屏延伸：clipToPadding=false + 底 padding 140dp，静止时列表铺到屏幕底，
-                     滚到底时末行完整露出在悬浮迷你栏+底栏之上 -->
+                <!-- 满屏延伸（clipToPadding=false）：滚动中行从悬浮迷你栏底下穿过；
+                     底 padding 134dp = 迷你栏顶 136dp（76 padding + 60 胶囊）- 2dp：
+                     滚到底时末行底缘压进栏顶下 2dp，不露背景缝——行内自带
+                     12dp 底 padding，内容完整露出在栏顶之上（不裁字） -->
                 <androidx.recyclerview.widget.RecyclerView
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:overScrollMode="never"
                         android:clipToPadding="false"
-                        android:paddingBottom="140dp"
+                        android:paddingBottom="134dp"
                         android:id="@+id/local_music_rv"/>
 
                 <com.starlitme.musicplayer.SideIndexBar
@@ -535,12 +537,15 @@
                     android:layout_height="0dp"
                     android:layout_weight="1">
 
+                <!-- 满屏延伸（同曲库列表）：滚动中行从悬浮迷你栏底下穿过；
+                     底 padding 134dp 同曲库（末行底缘压迷你栏顶下 2dp，
+                     行内 10dp 底 padding 保证内容完整露出不裁字） -->
                 <androidx.recyclerview.widget.RecyclerView
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:overScrollMode="never"
                         android:clipToPadding="false"
-                        android:paddingBottom="140dp"
+                        android:paddingBottom="134dp"
                         android:id="@+id/playlist_rv"/>
 
                 <LinearLayout
@@ -577,21 +582,22 @@
             layout="@layout/view_floating_mini_bar"/>
 
     <!-- 悬浮底部导航（胶囊，root 层叠底）：距屏底 8dp，底部居中。
-         注意：include 的宽高必写且会覆盖内布局根的尺寸——高度 64dp 以此处为准
-         （view_bottom_nav 根里写的 64dp 会被覆盖，仅作文档），宽度 wrap 即内容宽 -->
+         注意：include 的宽高必写且会覆盖内布局根的尺寸——高度 60dp 以此处为准
+         （view_bottom_nav 根里写的 60dp 会被覆盖，仅作文档），宽度 wrap 即内容宽。
+         60dp 与悬浮迷你栏胶囊等高（两者高度统一） -->
     <include
             android:id="@+id/local_music_bottom_nav"
             layout="@layout/view_bottom_nav"
             android:layout_width="wrap_content"
-            android:layout_height="64dp"
+            android:layout_height="60dp"
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="8dp"/>
 
-    <!-- 底栏遮罩拦截层：整行覆盖底栏及其下方区域（高 72dp，clickable=true
+    <!-- 底栏遮罩拦截层：整行覆盖底栏及其下方区域（高 68dp，clickable=true
          吃掉胶囊下方与两侧的误触 tap；列表只是滚不动此区域，滚动不受影响） -->
     <View
             android:layout_width="match_parent"
-            android:layout_height="72dp"
+            android:layout_height="68dp"
             android:layout_gravity="bottom"
             android:layout_marginBottom="4dp"
             android:clickable="true"

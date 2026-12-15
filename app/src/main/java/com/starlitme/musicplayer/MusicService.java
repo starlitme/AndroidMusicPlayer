@@ -23,6 +23,7 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -65,6 +66,10 @@ public class MusicService extends Service {
     public static final String ACTION_NEXT = "com.starlitme.musicplayer.action.NEXT";
     public static final String ACTION_PREVIOUS = "com.starlitme.musicplayer.action.PREVIOUS";
     public static final String ACTION_STOP = "com.starlitme.musicplayer.action.STOP";
+    /** 通知栏播放方式按钮：循环切换 顺序→列表循环→单曲循环→随机 */
+    public static final String ACTION_CYCLE_PLAY_MODE = "com.starlitme.musicplayer.action.CYCLE_PLAY_MODE";
+    /** 通知栏“我喜欢”切换（加/移出默认歌单，与播放页红心同逻辑） */
+    public static final String ACTION_TOGGLE_LIKE = "com.starlitme.musicplayer.action.TOGGLE_LIKE";
     /** 重新扫描本地音乐；附带 EXTRA_MIN_DURATION_SEC 时同时更新过滤时长 */
     public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
     public static final String EXTRA_MIN_DURATION_SEC = "min_duration_sec";
@@ -150,6 +155,8 @@ public class MusicService extends Service {
     public static final String KEY_TAG_EDIT_ENABLED = "tag_edit_enabled";
     /** 暂停时记录的进度，恢复播放时 seekTo 回去 */
     private int pausePositionInSong = 0;
+    /** 连续播放失败计数（文件损坏自动跳歌的循环保护；start 成功清零） */
+    private int playFailCount = 0;
     private boolean inForeground = false;
     /** 随机模式已播历史（bean 引用集合，整轮内不重复；重排/重扫作废） */
     private List<LocalMusicBean> shuffleHistory;
@@ -355,6 +362,18 @@ public class MusicService extends Service {
             public void onStop() {
                 stopPlayback();
             }
+
+            @Override
+            public void onCustomAction(String action, Bundle extras) {
+                // HyperOS 控制中心媒体面板的自定义按钮（从 PlaybackState custom
+                // actions 取，见 updateSessionPlaybackState）与通知 actions 同路径；
+                // 面板图标刷新已在 cyclePlayMode/toggleLikeCurrent 内统一完成
+                if (ACTION_CYCLE_PLAY_MODE.equals(action)) {
+                    cyclePlayMode();
+                } else if (ACTION_TOGGLE_LIKE.equals(action)) {
+                    toggleLikeCurrent();
+                }
+            }
         });
         session.setActive(true);
         createNotificationChannel();
@@ -506,6 +525,14 @@ public class MusicService extends Service {
                 previous();
             } else if (ACTION_STOP.equals(action)) {
                 stopPlayback();
+            } else if (ACTION_CYCLE_PLAY_MODE.equals(action)) {
+                // 通知栏播放方式按钮：切换模式（通知与媒体面板图标刷新
+                // 已统一收进 cyclePlayMode）
+                cyclePlayMode();
+            } else if (ACTION_TOGGLE_LIKE.equals(action)) {
+                // 通知栏“我喜欢”：加/移出默认歌单（通知与媒体面板红心刷新、
+                // 页面状态同步均已统一收进 toggleLikeCurrent）
+                toggleLikeCurrent();
             } else if (ACTION_RESCAN.equals(action)) {
                 int minSec = intent.getIntExtra(EXTRA_MIN_DURATION_SEC, -1);
                 if (minSec >= 0) {
@@ -1157,7 +1184,9 @@ public class MusicService extends Service {
         playBean(musicList.get(position));
     }
 
-    /** 播放指定曲目（队列为推进基准：next/previous 沿 playQueue 走） */
+    /** 播放指定曲目（队列为推进基准：next/previous 沿 playQueue 走）。
+     *  播放失败（同步 prepare 抛 IOException，不触发 onError）自动跳下一首：
+     *  连续失败达上限（防全坏队列/单曲循环无限重试）则停下并同步 UI 为暂停态 */
     private void playBean(LocalMusicBean musicBean) {
         try {
             // reset 可在任何状态下调用，杜绝旧代码 pause/seekTo/stop 组合越权操作的问题
@@ -1171,11 +1200,13 @@ public class MusicService extends Service {
             }
             locateInQueue(musicBean);
             player.start();
+            playFailCount = 0; // 播起来了：连续失败计数清零
             // 进程可能被系统回收过：开关仍开则确保悬浮窗服务在跑
             ensureSbLrcService();
         } catch (IOException e) {
             e.printStackTrace();
             Toast.makeText(this, "该文件无法播放", Toast.LENGTH_SHORT).show();
+            onPlayFailed();
             return;
         }
         pausePositionInSong = 0;
@@ -1197,6 +1228,30 @@ public class MusicService extends Service {
         notifyTrackChanged();
         notifyPlaybackChanged();
         scheduleSessionRefresh();
+    }
+
+    /** 播放失败处理：连续失败未达上限则跳队列下一首（post 展开避免
+     *  playBean→next→playBean 递归），打满则停止并同步 UI 为暂停态
+     *  （旧版直接 return，迷你栏/黑胶仍停在“播放中”、通知栏不更新） */
+    private void onPlayFailed() {
+        ensureQueue();
+        int cap = Math.max(1, Math.min(playQueue.size(), 20));
+        playFailCount++;
+        if (playFailCount < cap) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    next();
+                }
+            });
+            return;
+        }
+        // 队列基本全坏（或单曲循环卡死重试）：停住并同步全部状态
+        playFailCount = 0;
+        updateSessionPlaybackState();
+        updateNotification();
+        notifyPlaybackChanged();
+        sendSbLrcState(false, "");
     }
 
     /** 播放/暂停切换（底栏播放按钮、通知栏中间按钮） */
@@ -1503,13 +1558,78 @@ public class MusicService extends Service {
         return playMode;
     }
 
-    /** 循环切换：顺序→列表循环→单曲循环→随机→顺序，持久化并通知 UI */
+    /** 循环切换：顺序→列表循环→单曲循环→随机→顺序，持久化并通知 UI。
+     *  末尾统一刷新媒体会话与通知：通知 actions 图标随模式，HyperOS 控制中心
+     *  面板图标随 PlaybackState custom actions，两条通路任何入口都覆盖 */
     public void cyclePlayMode() {
         playMode = (playMode + 1) % 4;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putInt(KEY_PLAY_MODE, playMode).apply();
         for (OnStateChangedListener l : uiListeners) {
             l.onPlayModeChanged(playMode);
+        }
+        updateSessionPlaybackState();
+        updateNotification();
+    }
+
+    /** 切换当前曲的喜欢态（通知栏/媒体控制面板红心；与播放页 toggleLike 同逻辑）：
+     *  已在默认歌单则移出，不在则加入（stableKey 凭据）；
+     *  notifyTrackChanged 触发页面重读红心状态（updateTrackInfo→updateLikeIcon） */
+    private void toggleLikeCurrent() {
+        LocalMusicBean bean = getCurrentTrack();
+        if (bean == null || bean.getStableKey() == null) {
+            return;
+        }
+        if (PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey())) {
+            PlaylistStore.removeEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey());
+            Toast.makeText(this, "已从「我喜欢的音乐」移出", Toast.LENGTH_SHORT).show();
+        } else {
+            PlaylistStore.Entry e = new PlaylistStore.Entry(
+                    bean.getSong(), bean.getSinger(), bean.getAlbum(),
+                    bean.getDuration(), bean.getStableKey());
+            PlaylistStore.addEntry(this, PlaylistStore.FAVORITE_ID, e);
+            Toast.makeText(this, "已加入「我喜欢的音乐」", Toast.LENGTH_SHORT).show();
+        }
+        notifyTrackChanged(); // 页面红心同步（播放页 updateTrackInfo→updateLikeIcon）
+        updateSessionPlaybackState(); // HyperOS 媒体面板红心图标随收藏态
+        updateNotification();
+    }
+
+    /** 当前曲是否已在「我喜欢的音乐」（通知栏红心实/空判定） */
+    private boolean isCurrentLiked() {
+        LocalMusicBean bean = getCurrentTrack();
+        return bean != null && bean.getStableKey() != null
+                && PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID,
+                        bean.getStableKey());
+    }
+
+    /** 通知栏播放方式按钮图标（与播放页 applyModeIcon 同图标集） */
+    private int modeIconRes() {
+        switch (playMode) {
+            case MODE_LOOP:
+                return R.drawable.ic_wyy_loop;
+            case MODE_ONE_LOOP:
+                return R.drawable.ic_wyy_singleloop;
+            case MODE_SHUFFLE:
+                return R.drawable.ic_wyy_shuffle;
+            case MODE_SEQUENCE:
+            default:
+                return R.drawable.ic_wyy_order;
+        }
+    }
+
+    /** 通知栏播放方式按钮文字（无障碍/长按提示） */
+    private String playModeLabel() {
+        switch (playMode) {
+            case MODE_LOOP:
+                return "列表循环";
+            case MODE_ONE_LOOP:
+                return "单曲循环";
+            case MODE_SHUFFLE:
+                return "随机播放";
+            case MODE_SEQUENCE:
+            default:
+                return "顺序播放";
         }
     }
 
@@ -1715,6 +1835,16 @@ public class MusicService extends Service {
                 | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
                 | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
                 | PlaybackStateCompat.ACTION_STOP);
+        // 自定义按钮走 PlaybackState：HyperOS 控制中心媒体面板从这里取
+        // 我喜欢/播放方式（不读通知 actions）；下拉通知仍用通知 actions，两路并存。
+        // 顺序与通知一致（播放方式→我喜欢）：面板显示为左播放方式、右我喜欢
+        sb.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
+                ACTION_CYCLE_PLAY_MODE, playModeLabel(), modeIconRes())
+                .build());
+        sb.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
+                ACTION_TOGGLE_LIKE, "我喜欢",
+                isCurrentLiked() ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like)
+                .build());
         int state = player.isPlaying() ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
         sb.setState(state, player.getCurrentPosition(), 1.0f);
         session.setPlaybackState(sb.build());
@@ -1793,10 +1923,17 @@ public class MusicService extends Service {
                 .addAction(playing ? R.drawable.ic_notif_pause : R.drawable.ic_notif_play,
                         playing ? "暂停" : "播放", buildActionIntent(ACTION_PLAY_PAUSE, 2))
                 .addAction(R.drawable.ic_notif_next, "下一首", buildActionIntent(ACTION_NEXT, 3))
+                // 播放方式：图标随当前模式（顺序/列表循环/单曲循环/随机）——排“我喜欢”左侧
+                .addAction(modeIconRes(), playModeLabel(),
+                        buildActionIntent(ACTION_CYCLE_PLAY_MODE, 6))
+                // 我喜欢：实/空心跟随收藏状态（wyy 官方矢量图标白色适配深色通知底）——排“播放方式”右侧
+                .addAction(isCurrentLiked() ? R.drawable.ic_wyy_fav_music : R.drawable.ic_wyy_like,
+                        "我喜欢", buildActionIntent(ACTION_TOGGLE_LIKE, 5))
                 .addAction(R.drawable.ic_notif_close, "关闭", buildActionIntent(ACTION_STOP, 4))
                 .setStyle(new MediaStyle()
                         .setMediaSession(session.getSessionToken())
-                        // 紧凑视图显示 上一首/播放暂停/下一首 三个按钮
+                        // 紧凑视图显示 上一首/播放暂停/下一首 三个按钮；
+                        // 通知展开/系统媒体控制卡补出 播放方式+我喜欢（前 5 action）
                         .setShowActionsInCompactView(0, 1, 2));
 
         // 大图标同理：无真实封面时用占位图，旧版本系统的通知大图也不会沿用上一首

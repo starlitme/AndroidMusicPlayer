@@ -11,13 +11,21 @@ android {
         applicationId "com.starlitme.musicplayer"
         minSdk 24
         targetSdk 36
-        versionCode 5
-        versionName '1.0.6'
+        versionCode 7
+        versionName '1.0.7'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // debug/release 包可同时安装：debug 包 applicationId 追加 .debug 后缀，
+            // 与 release 包（com.starlitme.musicplayer）互不覆盖、可共存。
+            // 两包数据沙盒独立：歌单/设置/扫描结果不互通，需要搬歌单时
+            // 用 App 内的歌单导出（合集 JSON）+ 导入功能；FileProvider
+            // authorities 已改用 ${applicationId} 占位符适配本后缀
+            applicationIdSuffix ".debug"
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

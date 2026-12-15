@@ -44,11 +44,29 @@ public final class DialogDim {
      * 同一 Dialog 只 attach 一次（会占用其 OnDismissListener）。
      */
     public static void attach(Activity host, Dialog dlg) {
+        attach(host, dlg, null);
+    }
+
+    /**
+     * 同上，但保留调用方的 OnDismissListener（attach 占用的是 dialog 唯一的
+     * dismiss 监听位——进度框这类自带取消检测逻辑的弹窗必须用本重载，
+     * 否则后 set 的监听顶掉蒙版退场逻辑，取消后灰色遮罩残留不散）。
+     * user 在蒙版退场动画启动前同步先执行。
+     */
+    public static void attach(Activity host, Dialog dlg,
+                              final DialogInterface.OnDismissListener user) {
         if (host == null || dlg == null || host.getWindow() == null) {
+            // 仍执行用户监听注册（host 无效时 dialog 照常工作）
+            if (dlg != null && user != null) {
+                dlg.setOnDismissListener(user);
+            }
             return;
         }
         final ViewGroup decor = (ViewGroup) host.getWindow().getDecorView();
         if (decor == null) {
+            if (user != null) {
+                dlg.setOnDismissListener(user);
+            }
             return;
         }
         final View scrim = new View(host);
@@ -67,6 +85,9 @@ public final class DialogDim {
         dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface d) {
+                if (user != null) {
+                    user.onDismiss(d); // 先跑调用方逻辑（取消标记等）再退场
+                }
                 // 退场：→0（加速曲线，与弹窗 fade_out 同步）后自移除
                 scrim.animate().alpha(0f).setDuration(OUT_MS)
                         .setInterpolator(new AccelerateInterpolator())

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 候选行能力圆圈 badge（词/图）：透明底 + grey_light 细描边圆圈，
+     日夜自适应（grey_light 双主题色）；18dp 圆内 10sp 单字居中 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="oval">
+    <stroke android:width="1dp" android:color="@color/grey_light"/>
+    <solid android:color="@android:color/transparent"/>
+</shape>

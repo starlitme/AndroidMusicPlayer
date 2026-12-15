@@ -39,6 +39,8 @@
     <!-- 组内页歌曲列表卡片底色（日间纯白浮在取色背景上；夜间深色见 values-night，
          比页面底亮一档有悬浮层次） -->
     <color name="group_card_bg">#FFFFFFFF</color>
+    <!-- 底部导航 Tab 选中胶囊底色（比栏底 95% 白深一档的淡灰；夜间淡白见 values-night） -->
+    <color name="nav_tab_pill_sel">#1A000000</color>
     <!-- 卡片多选选中行底色（品牌红 EC4141 ~8% 叠白底等效色） -->
     <color name="group_card_bg_sel">#FFFBF0F0</color>
 </resources>

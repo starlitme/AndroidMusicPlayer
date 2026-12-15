@@ -130,6 +130,23 @@ public class LrcView extends View {
         return v * getResources().getDisplayMetrics().density;
     }
 
+    /** 设置歌词字号（sp；高亮行=字号+2 加粗）。改变后重建布局并保持
+     *  当前行锚点/浏览位置；播放页“更多-歌词字号”实时调节用 */
+    public void setLrcTextSizeSp(int sp) {
+        float n = dp(sp);
+        float h = dp(sp + 2);
+        if (paintNormal.getTextSize() == n && paintHl.getTextSize() == h) {
+            return;
+        }
+        paintNormal.setTextSize(n);
+        paintHl.setTextSize(h);
+        if (!empty && !lines.isEmpty()) {
+            rebuild();
+            scrollY = userScrolling ? clampScroll(scrollY) : targetScroll(current);
+        }
+        invalidate();
+    }
+
     /** 设置歌词原文（LRC 或纯文本）；null/空则显示"暂无歌词"。须在主线程调用 */
     public void setLrcText(String raw) {
         lines.clear();

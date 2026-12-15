@@ -343,7 +343,8 @@ public class GroupDetailActivity extends AppCompatActivity
         if (cover != null) {
             miniCoverIv.setImageBitmap(cover);
         } else {
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
+            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
         }
     }
 
@@ -720,9 +721,9 @@ public class GroupDetailActivity extends AppCompatActivity
         pm.getMenu().findItem(0).setIcon(R.drawable.ic_wyy_next);
         pm.getMenu().findItem(1).setIcon(R.drawable.ic_wyy_playlist);
         pm.getMenu().findItem(2).setIcon(R.drawable.ic_wyy_collect_playlist);
-        // 音乐标签（开关态才存在）：暂无官方图标，统一井号占位（与主页同款）
+        // 音乐标签（开关态才存在）：MDI 官方价格标签图标（与主页同款，替换井号占位）
         if (pm.getMenu().findItem(3) != null) {
-            pm.getMenu().findItem(3).setIcon(R.drawable.ic_hash);
+            pm.getMenu().findItem(3).setIcon(R.drawable.ic_mdi_tag);
         }
         MainActivity.applyMenuIcons(pm.getMenu(), this);
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -942,7 +943,8 @@ public class GroupDetailActivity extends AppCompatActivity
         if (cover != null) {
             miniCoverIv.setImageBitmap(cover);
         } else {
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank);
+            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
+            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
         }
     }
 
