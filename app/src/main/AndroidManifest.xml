@@ -98,9 +98,17 @@
              - http/https + video/* mime（BROWSABLE）：浏览器带类型的在线流
              - http/https + 常见视频后缀（BROWSABLE）：纯 URL 直链（无 type 场景）。
              MediaPlayer 原生支持 http 渐进式直链（mp4 等），m3u8(HLS) 不支持 -->
+        <!-- singleTask：全应用唯一视频实例，且默认落在独立任务（与主页任务
+             物理隔离）。通知点击/外部「打开方式」/片库进入统一走复用路径：
+             实例在 → onNewIntent 回到原页（不重建、不丢播放状态）；任务被
+             系统清掉 → 新建后走恢复档案。此前缺此声明（standard），点通知
+             在部分 ROM 上会重新建一个实例而不是复用——旧实例留在栈里，新
+             实例恢复失败就 finish，露出主页或闪黑退出 -->
         <activity
                 android:name=".VideoPlayerActivity"
                 android:exported="true"
+                android:launchMode="singleTask"
+                android:theme="@style/Theme.MusicPlayer.VideoRouter"
                 android:supportsPictureInPicture="true"
                 android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>

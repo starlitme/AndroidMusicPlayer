@@ -999,6 +999,45 @@
     </LinearLayout>
     </LinearLayout>
 
+    <!-- 音效：均衡器/低音/声场/响度（弹窗与视频页设置→音效同一弹窗同一套设置，改动即时生效） -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="音效"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_row_audiofx">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="音效设置"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_audiofx_status"
+                android:text="未启用"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
     <!-- 关于 -->
     <TextView
             android:layout_width="wrap_content"

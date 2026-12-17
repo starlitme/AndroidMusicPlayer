@@ -53,6 +53,18 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
     private View cfgBox, cfgArrow;
     /** 状态栏歌词四项滑杆标签（实时显示当前值） */
     private TextView sbLrcYLabel, sbLrcXLabel, sbLrcWLabel, sbLrcFLabel;
+    /** 音效行右侧状态小字（弹窗内拖动中就实时变——弹窗不触发页面 onResume） */
+    private TextView audioFxStatus;
+    /** 音效总开关变化监听：同步本页状态字（监听需持页存活期注册/反注册） */
+    private final SharedPreferences.OnSharedPreferenceChangeListener fxStatusListener =
+            new SharedPreferences.OnSharedPreferenceChangeListener() {
+                @Override
+                public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+                    if (AudioFxManager.KEY_FX_ON.equals(key) && audioFxStatus != null) {
+                        refreshAudioFxStatus(prefs);
+                    }
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +89,27 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         initVideoPageSwitch(prefs);
         initTagMatchSources(this, prefs);
         initStatusBarLrc(prefs);
+        initAudioFx(prefs);
         initAbout();
+    }
+
+    /** 音效行：点击开弹窗（与视频页设置菜单同一弹窗同一套设置） */
+    private void initAudioFx(final SharedPreferences prefs) {
+        audioFxStatus = findViewById(R.id.settings_tv_audiofx_status);
+        refreshAudioFxStatus(prefs);
+        // 弹窗拖动中实时同步状态字（弹窗不触发页面 onResume，只有监听能跟）
+        prefs.registerOnSharedPreferenceChangeListener(fxStatusListener);
+        findViewById(R.id.settings_row_audiofx).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AudioFxDialog.show(SettingsActivity.this);
+            }
+        });
+    }
+
+    private void refreshAudioFxStatus(SharedPreferences prefs) {
+        audioFxStatus.setText(prefs.getBoolean(AudioFxManager.KEY_FX_ON, false)
+                ? "已启用" : "未启用");
     }
 
     /** 状态栏歌词：开关（无权限时回弹并直接跳授权页，无文字提示）；
@@ -286,6 +318,14 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         super.onPause();
         // 退出设置页即收起配置（服务端预览胶囊底随之消失）
         collapseSbLrcCfg(getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE));
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 摘偏好监听防泄漏（音频 prefs 由 AudioFxManager 弹窗写入）
+        getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(fxStatusListener);
+        super.onDestroy();
     }
 
     /** 收起状态栏歌词配置区（箭头复位 + 预览胶囊底状态清除） */

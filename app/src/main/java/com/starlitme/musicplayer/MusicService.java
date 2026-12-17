@@ -94,6 +94,11 @@ public class MusicService extends MediaSessionService {
     public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
     /** 视频播放页起播请求：仅暂停正在播的音乐（已暂停/未播不动作，绝不误启动） */
     public static final String ACTION_VIDEO_PAUSE = "com.starlitme.musicplayer.action.VIDEO_PAUSE";
+    /** 冷启动恢复失败退出时收尾残留视频会话（视频页 releaseStaleVideoSession 发） */
+    public static final String ACTION_VIDEO_RELEASE = "com.starlitme.musicplayer.action.VIDEO_RELEASE";
+    /** 视频通知本体点击标记（contentIntent 专属）：视频页据此识别“通知
+     *  拉回”场景，转场兜底暂停后自动恢复播放（与手动暂停区分） */
+    public static final String EXTRA_FROM_VIDEO_NOTIFICATION = "from_video_notification";
     public static final String EXTRA_MIN_DURATION_SEC = "min_duration_sec";
 
     /** 状态栏歌词：当前行变化广播（同包内定向发送，StatusBarLrcService 接收）。
@@ -155,10 +160,11 @@ public class MusicService extends MediaSessionService {
         if (videoSession != null) {
             try {
                 videoSession.setPlayer(new VideoPlayerBridge(vp));
+                // android.util.Log.i("MusicService", "video session reused (setPlayer)");
                 return;
             } catch (Throwable t) {
                 // 官方 API 意外失败（理论不可达）：退回复建路径兜底
-                android.util.Log.w("MusicService", "video setPlayer failed, rebuild", t);
+                // android.util.Log.w("MusicService", "video setPlayer failed, rebuild", t);
                 releaseVideoSession();
             }
         }
@@ -170,9 +176,10 @@ public class MusicService extends MediaSessionService {
                     .setSessionActivity(buildVideoContentIntent())
                     .build();
             addSession(videoSession);
+            // android.util.Log.i("MusicService", "video session created");
         } catch (Throwable t) {
             // 不静默：留栈到日志，问题可在 logcat 定位（不崩进程）
-            android.util.Log.w("MusicService", "openVideoSession failed", t);
+            // android.util.Log.w("MusicService", "openVideoSession failed", t);
             videoSession = null;
             return;
         }
@@ -194,7 +201,14 @@ public class MusicService extends MediaSessionService {
                 startForeground(VIDEO_NOTIFICATION_ID, buildVideoNotification());
             }
         } catch (Throwable t) {
-            android.util.Log.w("MusicService", "video startForeground failed", t);
+            // android.util.Log.w("MusicService", "video startForeground failed", t);
+            // 前台服务被系统拒绝也要让通知可见（用户点它仍能回视频页）
+            try {
+                if (nm != null) {
+                    nm.notify(VIDEO_NOTIFICATION_ID, buildVideoNotification());
+                }
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -242,11 +256,18 @@ public class MusicService extends MediaSessionService {
                 updateNotification();
             }
         } catch (Throwable t) {
-            android.util.Log.w("MusicService", "restore music notification failed", t);
+            // android.util.Log.w("MusicService", "restore music notification failed", t);
         }
     }
 
-    /** 仅释放视频会话与通知（不碰音乐通知）：openVideoSession 内部复用 */
+    /** 仅释放视频会话与通知（不碰音乐通知）：openVideoSession 内部复用。
+     *  撤通知前必须先摘前台位：101 是 startForeground 挂的前台服务通知，
+     *  nm.cancel 对前台通知无效（Android 规定前台位通知只能 stopForeground
+     *  摘除）——旧版漏了这步，外部打开场景（音乐从未让位、退出后无人
+     *  接走前台位）退出视频页后 101 残留，点残留通知会走冷启动 fallback
+     *  转主页（“点通知到主页”的根源）。DETACH 手法与 openVideoSession
+     *  让位音乐通知时同款：保留可见性交由随后的 cancel；音乐让位场景
+     *  由 closeVideoSession 随后 startForegroundOnce 重新上前台 */
     private void releaseVideoSession() {
         if (videoSession != null) {
             try {
@@ -254,6 +275,14 @@ public class MusicService extends MediaSessionService {
             } catch (Throwable ignored) {
             }
             videoSession = null;
+            // android.util.Log.i("MusicService", "video session released");
+            // DETACH：摘前台位（通知保留可见，下面 cancel）。只在确有
+            // 视频会话时摘——视频会话已不在（onDestroy 已收过尾）时前台
+            // 位可能是刚归还的音乐通知，误摘会让音乐丢前台保护
+            try {
+                stopForeground(false);
+            } catch (Throwable ignored) {
+            }
         }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
@@ -489,6 +518,14 @@ public class MusicService extends MediaSessionService {
                     onPlayFailed();
                 }
             }
+
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                // 音轨建立/重建：挂音乐链音效（均衡器/低音/声场/响度，
+                //  AudioFxManager 双链之一；未启用时参数全零，开销可忽略）
+                AudioFxManager.get(MusicService.this)
+                        .attach(AudioFxManager.ROLE_MUSIC, audioSessionId);
+            }
         });
         // 会话包装：通知/锁屏/系统媒体面板的播控命令经此转发，
         // 语义与旧 MediaSessionCompat 回调完全一一对应
@@ -571,7 +608,7 @@ public class MusicService extends MediaSessionService {
         try {
             refreshMediaButtonPreferences();
         } catch (Throwable t) {
-            Log.w("MusicService", "media button auth callback failed", t);
+            // Log.w("MusicService", "media button auth callback failed", t);
         }
     }
 
@@ -962,6 +999,10 @@ public class MusicService extends MediaSessionService {
                 if (isUiPlaying()) {
                     playPause();
                 }
+            } else if (ACTION_VIDEO_RELEASE.equals(action)) {
+                // 冷启动恢复失败退出（点在残留通知上）：收尾视频会话，
+                // 摘前台位撤 101；被让位过的音乐通知同步归还
+                closeVideoSession();
             } else if (ACTION_RESCAN.equals(action)) {
                 int minSec = intent.getIntExtra(EXTRA_MIN_DURATION_SEC, -1);
                 if (minSec >= 0) {
@@ -2394,6 +2435,8 @@ public class MusicService extends MediaSessionService {
      *  存在，后一情形仅为异常路径兑底） */
     private PendingIntent buildVideoContentIntent() {
         Intent intent = new Intent(this, VideoPlayerActivity.class);
+        // 本体点击标记：视频页识别“通知拉回”，转场兜底暂停后自动恢复
+        intent.putExtra(EXTRA_FROM_VIDEO_NOTIFICATION, true);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         return PendingIntent.getActivity(this, 7, intent,
@@ -2488,14 +2531,47 @@ public class MusicService extends MediaSessionService {
             player.release();
             player = null;
         }
+        // 音乐链音效随链路销毁（效果实例挂在 audioSession 上，会话死即失效）
+        AudioFxManager.get(this).detach(AudioFxManager.ROLE_MUSIC);
         coverExecutor.shutdown();
         currentCover = null;
         super.onDestroy();
     }
 
+    /** 本 app 当前是否已无其他 task（onTaskRemoved 视频收尾用）：
+     *  getAppTasks 只返回自己包的 task 列表（API 23+）；被划的 task
+     *  在回调时点可能仍在列表里，故 <=1 视为无其他 task。判定异常
+     *  返回保守值（不杀进程，宁可驻留不误杀后台主任务） */
+    private boolean noOtherAppTasks() {
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            return am != null && am.getAppTasks().size() <= 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // 用户从最近任务划掉应用时停止播放
+        // 视频独占 task 被划掉（外部打开/小窗）：本次观看即告终——部分
+        // ROM 只移 task 不走 Activity 生命周期，onDestroy 里的
+        // closeVideoSession 不执行，101 与死会话残留（再点=黑屏闪退）。
+        // 这里兜底收尾；音乐没在播且本 app 已无其他 task 时按“外部
+        // 独占退出即结束进程”契约杀进程（有音乐/主任务在则只收视频
+        // 会话，音乐通知由 closeVideoSession 归还）。幂等：onDestroy
+        // 已收过尾时 closeVideoSession 无操作
+        if (rootIntent != null && rootIntent.getComponent() != null
+                && VideoPlayerActivity.class.getName()
+                        .equals(rootIntent.getComponent().getClassName())) {
+            closeVideoSession();
+            if (!isUiPlaying() && noOtherAppTasks()) {
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+            super.onTaskRemoved(rootIntent);
+            return;
+        }
+        // 用户从最近任务划掉应用时停止播放（音乐主任务，原有行为）
         stopPlayback();
         super.onTaskRemoved(rootIntent);
     }

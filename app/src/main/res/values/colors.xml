@@ -43,4 +43,8 @@
     <color name="nav_tab_pill_sel">#1A000000</color>
     <!-- 卡片多选选中行底色（品牌红 EC4141 ~8% 叠白底等效色） -->
     <color name="group_card_bg_sel">#FFFBF0F0</color>
+    <!-- 视频页黑底浮层文字（标题/返回键/手势提示）：页面底恒纯黑不随
+          主题，文字必须恒浅色——不能用 @color/white（日间解析为深灰，
+          浅色模式下黑底上不可见）。取播放面板正文同色 -->
+    <color name="video_overlay_text">#FFF2F2F2</color>
 </resources>

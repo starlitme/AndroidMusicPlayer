@@ -78,6 +78,12 @@
                          android:src="@drawable/ic_mdi_pip"
                          android:contentDescription="@null"/>
 
+            <!-- 截图（单帧导出）：basic 前缀第四钮（同享官方溢出折叠） -->
+            <ImageButton android:id="@+id/video_ctrl_screenshot"
+                         style="@style/ExoStyledControls.Button.Bottom.Settings"
+                         android:src="@drawable/ic_mdi_camera"
+                         android:contentDescription="@null"/>
+
             <ImageButton android:id="@id/exo_subtitle"
                          style="@style/ExoStyledControls.Button.Bottom.CC"/>
 

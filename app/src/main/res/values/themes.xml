@@ -38,6 +38,15 @@
         <item name="android:backgroundDimEnabled">false</item>
     </style>
 
+    <!-- 视频播放页专用：窗口背景透明——页面黑底由布局根（activity_video_player
+          根 FrameLayout #FF000000）自带，正常播放视觉零变化；作用在「冷启动
+          纯拉起且无档案」的极端秒退路径：窗口背景不渲染黑底，退出无黑屏
+          闪现。不设 windowIsTranslucent（保持不透明窗口语义，PiP/过渡
+          动画均不受影响），与 Router 主题同源手法 -->
+    <style name="Theme.MusicPlayer.VideoRouter" parent="Theme.MusicPlayer">
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
     <!-- AlertDialog 覆盖主题：MaterialComponents 下对话框按钮是 TextButton，
          文字色取 colorPrimary（继承到主题 @color/black：日间=白/夜间=深灰，
          在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
@@ -78,6 +87,12 @@
         <item name="android:windowBackground">@drawable/alert_dialog_dark_bg</item>
         <item name="android:textColorPrimary">#FFF2F2F2</item>
         <item name="android:textColorSecondary">#FFB4B4B4</item>
+        <!-- 列表项文字（setItems/setSingleChoiceItems）：appcompat 走
+             textColorAlertDialogListItem（默认日 abc_primary_text_material_light
+             深灰/夜浅色），不覆盖则浅色模式下深底上仍是深灰字（与深色模式
+             表现不一致的根源）；框架同名属性一并覆盖双通道 -->
+        <item name="textColorAlertDialogListItem">#FFF2F2F2</item>
+        <item name="android:textColorAlertDialogListItem">#FFF2F2F2</item>
     </style>
 
     <!-- 歌词字号调节弹窗专用：同 Dark 的文字配色，但窗口背景更透
