@@ -1054,6 +1054,27 @@ public class MusicService extends MediaSessionService {
         restoreQueueOrder(); // 恢复上次定制的播放队列顺序
         notifyListLoaded();
         restoreLastTrack();
+        // 启动即同步：会话层模式/红心按钮与（已挂的）通知随恢复的状态刷新。
+        // 会话初建在 onCreate，那时 restorePlayMode/restoreLastTrack 都还没跑
+        //（绑定后本方法才执行），按钮用的是默认值（顺序/空红心）；不补这刷，
+        // 开机后媒体面板就一直停在“顺序播放”，直到用户手动切一次模式才被迫
+        // 对上——“播放模式刚开始不同步”的根源。更新 inForeground 门槛内自守
+        refreshMediaButtonPreferences();
+        updateNotification();
+    }
+
+    /** 授权完成后重扫（MainActivity 存储权限回调专用）：首次安装时
+     *  ensureMusicLoaded 在授权弹框期间就已执行（无权限仅扫出空列表且
+     *  listLoaded 已置位），授权完成后由本方法补扫一次；当前无选中
+     *  曲目时自动选回上次播放曲（无记录则第一首），仅装载不自动出声 */
+    public void rescanAfterPermissionGranted() {
+        rescan();
+        // 无选中才补选：重扫前已有选中/播放中的曲（重授权场景）保持原状；
+        // restoreLastTrack 内部同款守卫（currentPlayPosition != -1 即返回）
+        restoreLastTrack();
+        // 会话层模式/红心按钮随新列表刷新（此前按钮在空列表期建立）
+        refreshMediaButtonPreferences();
+        updateNotification();
     }
 
     /** 扫描完成后自动恢复：选中上次播放的曲目（按路径找回，索引会因增删漂移），无记录则选第一首；不自动出声 */
@@ -1458,6 +1479,15 @@ public class MusicService extends MediaSessionService {
                 playQueue.add(fresh); // 保序保留
             }
         }
+        if (playQueue.isEmpty()) {
+            // 重链结果为空（旧队列本就空——无权限首启期被洗空的残留外观）。
+            // 重置 null 交还 ensureQueue 以全库重建，且不落盘：空数组一旦
+            // 落盘，之后每次冷启都恢复出空队列，“下一首”在顺序模式永久
+            // 停在重播当前曲（实测“下一首不作用”的第二环节）
+            playQueue = null;
+            queueIndex = -1;
+            return;
+        }
         LocalMusicBean cur = currentTrackOrNull();
         queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
         saveQueueOrder(); // 重链结果即最新定制状态，落盘
@@ -1600,15 +1630,22 @@ public class MusicService extends MediaSessionService {
     private void restoreQueueOrder() {
         String json = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getString(KEY_QUEUE_ORDER, null);
-        if (json == null || json.isEmpty()) {
+        // 空库不恢复（无权限首启/授权弹框期间）：此时 byKey 全空，任何非空
+        // json 都会匹配出空列表队列（playQueue=[]！）——它不是 null，后续
+        // rescan 会走重链、重链后落盘空数组，把保存的定制队列覆盖成空，
+        // 再往后队列里只剩点播追加的一首，“下一首”在顺序模式永久停在
+        // 重播当前曲（实测“下一首不作用”的根因）。保持 null，等库就绪
+        if (json == null || json.isEmpty() || musicList.isEmpty()) {
             return;
         }
         try {
             org.json.JSONArray arr = new org.json.JSONArray(json);
-            if (arr.length() == 0) {
-                // 上次把队列清空到零：恢复为空（点播任意曲会重新入队）
-                playQueue = new ArrayList<>();
-                queueIndex = -1;
+            if (arr.length() == 0 || newOrderWouldBeEmpty(arr)) {
+                // 空数组（上次清空到零）或 key 全部匹配失败（库大幅变更）：
+                // 都不再恢复空队列——空队列 + 顺序模式 = 下一首永远重播
+                // 当前曲的“死队列”状态；回退库序直通（ensureQueue 以全库
+                // 初始化），点播任意曲即重建队列。“清空到零”不再跨启动
+                // 保留，代价可忽略（清空队列后重启回库序）
                 return;
             }
             java.util.Map<String, LocalMusicBean> byKey = new java.util.HashMap<>();
@@ -1628,6 +1665,20 @@ public class MusicService extends MediaSessionService {
         } catch (Exception ignored) {
             // JSON 损坏等异常：放弃恢复，队列保持库序直通
         }
+    }
+
+    /** 恢复档案里的 key 是否在当前库中全部失配（防重链出空队列，见调用处） */
+    private boolean newOrderWouldBeEmpty(org.json.JSONArray arr) {
+        java.util.Map<String, LocalMusicBean> byKey = new java.util.HashMap<>();
+        for (LocalMusicBean b : musicList) {
+            byKey.put(b.getStableKey(), b);
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            if (byKey.containsKey(arr.optString(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 首次定制队列时惰性初始化为媒体库全量副本（顺序=媒体库序） */
@@ -1713,6 +1764,9 @@ public class MusicService extends MediaSessionService {
         startForegroundOnce();
         extractCoverAsync(musicBean);
         updateNotification();
+        // 换曲即刷会话层红心：切到不同收藏态的歌，媒体面板红心要跟新曲目；
+        //（模式不变量刷新无害。仅通知/页面链路不覆盖系统媒体卡的 customActions）
+        refreshMediaButtonPreferences();
         notifyTrackChanged();
         notifyPlaybackChanged();
         scheduleSessionRefresh();
@@ -2065,8 +2119,11 @@ public class MusicService extends MediaSessionService {
 
     /** 切换当前曲的喜欢态（通知栏/媒体控制面板红心；与播放页 toggleLike 同逻辑）：
      *  已在默认歌单则移出，不在则加入（stableKey 凭据）；
-     *  notifyTrackChanged 触发页面重读红心状态（updateTrackInfo→updateLikeIcon） */
-    private void toggleLikeCurrent() {
+     *  notifyTrackChanged 触发页面重读红心状态（updateTrackInfo→updateLikeIcon）。
+     *  公开方法：播放页红心也走此单一入口——页面自改歌单不通知旧版的后果
+     *  就是“页面红心变了、通知栏/媒体面板一直显示旧状态”（数据层
+     *  PlaylistStore 是通的，但会话层图标要靠本方法尾部的两刷才更新） */
+    public void toggleLikeCurrent() {
         LocalMusicBean bean = getCurrentTrack();
         if (bean == null || bean.getStableKey() == null) {
             return;

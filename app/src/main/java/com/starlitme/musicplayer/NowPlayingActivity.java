@@ -783,25 +783,14 @@ public class NowPlayingActivity extends AppCompatActivity
     // ==================== 喜欢（加入/移出「我喜欢的音乐」） ====================
 
     /** 切换当前曲的喜欢态：已在歌单则移出，不在则加入（stableKey 凭据） */
+    /** 红心切换：统一走服务单一入口（notifyTrackChanged 回推本页刷新图标）。
+     *  旧版页面自改歌单+自刷图标，不通知服务——通知栏/媒体面板红心停在
+     *  旧状态直到下一次播控事件才被动对上（“我喜欢不同步”的根源） */
     private void toggleLike() {
         if (musicService == null) {
             return;
         }
-        LocalMusicBean bean = musicService.getCurrentTrack();
-        if (bean == null || bean.getStableKey() == null) {
-            return;
-        }
-        if (PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey())) {
-            PlaylistStore.removeEntry(this, PlaylistStore.FAVORITE_ID, bean.getStableKey());
-            Toast.makeText(this, "已从「我喜欢的音乐」移出", Toast.LENGTH_SHORT).show();
-        } else {
-            PlaylistStore.Entry e = new PlaylistStore.Entry(
-                    bean.getSong(), bean.getSinger(), bean.getAlbum(),
-                    bean.getDuration(), bean.getStableKey());
-            PlaylistStore.addEntry(this, PlaylistStore.FAVORITE_ID, e);
-            Toast.makeText(this, "已加入「我喜欢的音乐」", Toast.LENGTH_SHORT).show();
-        }
-        updateLikeIcon(bean);
+        musicService.toggleLikeCurrent();
     }
 
     /** 按当前曲刷新红心状态（切歌/进页/点完立即刷）；

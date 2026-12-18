@@ -387,8 +387,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         });
     }
 
-    /** 歌曲信息编辑入口（默认关）：控制歌曲三点菜单里“音乐标签”项的显示。
-     *  编辑写入音频文件本身，首次保存时引导授权音乐目录（SAF） */
+    /** 音乐标签入口（默认关）：控制歌曲三点菜单里“音乐标签”项的显示。
+     *  编辑写入音频文件本身，首次保存时引导授权音乐目录（SAF）。
+     *  设置项措辞与菜单项同名（原“歌曲信息编辑入口”，2026-12 排布优化时改） */
     private void initTagEditSwitch(final SharedPreferences prefs) {
         SwitchCompat tagSw = findViewById(R.id.settings_sw_tagedit);
         tagSw.setChecked(prefs.getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false));

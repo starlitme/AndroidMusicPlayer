@@ -56,6 +56,23 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+    <!-- 区块体系：媒体库/播放/标签/视频/主题/状态栏歌词/关于。
+         归组原则：同功能同区——音效入口并入“播放”（同为听感控制）、
+         音乐标签入口/在线标签匹配同归“标签”、“视频”区后移。
+         节奏统一：区块标题 32dp；标题下第一行 8dp；组内行距 8dp；
+         操作按钮组前 16dp；内容行统一非 bold 白字 15sp -->
+
+    <!-- ==================== 媒体库：时长过滤/文件夹过滤/扫描操作 ==================== -->
+    <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="16dp"
+            android:layout_marginTop="32dp"
+            android:text="媒体库"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"/>
+
     <!-- 扫描过滤时长：标签与输入框同行 -->
     <LinearLayout
             android:layout_width="match_parent"
@@ -64,14 +81,13 @@
             android:gravity="center_vertical"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginTop="24dp">
+            android:layout_marginTop="8dp">
 
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="扫描过滤时长（秒）"
                 android:textSize="15sp"
-                android:textStyle="bold"
                 android:textColor="@color/white"/>
 
         <EditText
@@ -98,17 +114,16 @@
             android:gravity="center_vertical"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="8dp"
             android:background="?attr/selectableItemBackground"
             android:id="@+id/settings_row_dirfilter">
 
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="文件夹过滤"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:textColor="@color/white"/>
+         <TextView
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+                 android:text="文件夹过滤"
+                 android:textSize="15sp"
+                 android:textColor="@color/white"/>
 
         <Space
                 android:layout_width="0dp"
@@ -131,7 +146,7 @@
             android:orientation="horizontal"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginTop="28dp">
+            android:layout_marginTop="16dp">
 
         <!-- 重新扫描（主操作，红底）居左 -->
         <TextView
@@ -198,7 +213,37 @@
                 app:trackTint="@color/switch_track_tint"/>
     </LinearLayout>
 
-    <!-- 标签 -->
+    <!-- 音效入口（原独立“音效”区并入“播放”：同为听感控制）：均衡器/
+         低音/声场/响度（弹窗与视频页设置→音效同一弹窗同一套设置，改动
+         即时生效）。行文字统一非 bold，风格与文件夹过滤行一致（标题+状态字） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_row_audiofx">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="音效设置"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_audiofx_status"
+                android:text="未启用"
+                android:textSize="13sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
+    <!-- ==================== 标签 ==================== -->
     <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -223,7 +268,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="歌曲信息编辑入口"
+                 android:text="音乐标签入口"
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
@@ -235,86 +280,37 @@
                   app:trackTint="@color/switch_track_tint"/>
       </LinearLayout>
 
-     <!-- ==================== 视频 ==================== -->
-     <TextView
-             android:layout_width="wrap_content"
-             android:layout_height="wrap_content"
-             android:layout_marginLeft="16dp"
-             android:layout_marginTop="32dp"
-             android:text="视频"
-             android:textSize="15sp"
-             android:textStyle="bold"
-             android:textColor="@color/white"/>
+      <!-- 在线标签匹配（并入“标签”区，取消独立标题）：折叠配置，同状态栏
+           歌词的“配置”折叠模式；标签与歌词共用一套源——选中歌曲候选后自动
+           拉歌词：QQ/网易云/酷我候选自带平台 id 直取歌词；iTunes/Deezer/酷狗
+           候选走酷狗歌词搜索兑底，lrclib 再兑底（lrclib 仅歌词不作标签源）。
+           行风格与歌曲信息编辑入口一致（可点击行），右边箭头与配置折叠同款 -->
+      <LinearLayout
+              android:layout_width="match_parent"
+              android:layout_height="44dp"
+              android:orientation="horizontal"
+              android:gravity="center_vertical"
+              android:background="?attr/selectableItemBackground"
+              android:paddingLeft="16dp"
+              android:paddingRight="16dp"
+              android:id="@+id/settings_match_cfg_toggle">
 
-     <!-- 视频页开关（默认关）：控制主页底栏「片库」Tab 的显隐（读本地视频、
-          独立播放页，横竖屏跟随视频）；关闭即回两 Tab 现状 -->
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="48dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp">
-
-         <TextView
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:text="视频页开关"
-                 android:textSize="15sp"
-                 android:textColor="@color/white"/>
-
-          <androidx.appcompat.widget.SwitchCompat
-                  android:layout_width="wrap_content"
+          <TextView
+                  android:layout_width="0dp"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_videopage"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:layout_weight="1"
+                  android:text="在线标签匹配"
+                  android:textSize="15sp"
+                  android:textColor="@color/white"/>
+
+          <ImageView
+                  android:layout_width="16dp"
+                  android:layout_height="16dp"
+                  android:src="@drawable/ic_arrow_right"
+                  android:tint="@color/grey_light"
+                  android:id="@+id/settings_match_cfg_arrow"
+                  android:contentDescription="@null"/>
       </LinearLayout>
-
-
-     <!-- 在线标签匹配（折叠配置，同状态栏歌词的“配置”折叠模式）：
-          标签与歌词共用一套源——选中歌曲候选后自动拉歌词：
-          QQ/网易云/酷我候选自带平台 id 直取歌词；iTunes/Deezer/酷狗候选
-          走酷狗歌词搜索兑底，lrclib 再兑底（lrclib 仅歌词不作标签源） -->
-     <TextView
-             android:layout_width="wrap_content"
-             android:layout_height="wrap_content"
-             android:layout_marginLeft="16dp"
-             android:layout_marginTop="24dp"
-             android:text="在线标签匹配"
-             android:textSize="15sp"
-             android:textStyle="bold"
-             android:textColor="@color/white"/>
-
-     <!-- 配置折叠行：点按展开/收起以下源列表（默认收起）；
-          箭头与状态栏歌词/“关于”区同款，展开时转 90° 朝下 -->
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="44dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:background="?attr/selectableItemBackground"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_match_cfg_toggle">
-
-         <TextView
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:text="配置"
-                 android:textSize="15sp"
-                 android:textColor="@color/grey_light"/>
-
-         <ImageView
-                 android:layout_width="16dp"
-                 android:layout_height="16dp"
-                 android:src="@drawable/ic_arrow_right"
-                 android:tint="@color/grey_light"
-                 android:id="@+id/settings_match_cfg_arrow"
-                 android:contentDescription="@null"/>
-     </LinearLayout>
 
      <!-- 折叠配置区：七条源开关（iTunes/QQ音乐/网易云/Deezer/酷狗/酷我/lrclib）。
           可配地址的源点行弹地址编辑；酷狗/酷我为搜索+下载多域复合接口不支持自定地址 -->
@@ -665,7 +661,44 @@
                   app:trackTint="@color/switch_track_tint"/>
       </LinearLayout>
 
-     </LinearLayout><!-- settings_match_cfg 折叠区结束 -->
+      </LinearLayout><!-- settings_match_cfg 折叠区结束 -->
+
+     <!-- ==================== 视频（后移：让出标签组的完整归拢） ==================== -->
+     <TextView
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+             android:layout_marginLeft="16dp"
+             android:layout_marginTop="32dp"
+             android:text="视频"
+             android:textSize="15sp"
+             android:textStyle="bold"
+             android:textColor="@color/white"/>
+
+     <!-- 视频页开关（默认关）：控制主页底栏「片库」Tab 的显隐（读本地视频、
+          独立播放页，横竖屏跟随视频）；关闭即回两 Tab 现状 -->
+     <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="48dp"
+             android:orientation="horizontal"
+             android:gravity="center_vertical"
+             android:paddingLeft="16dp"
+             android:paddingRight="16dp">
+
+         <TextView
+                 android:layout_width="0dp"
+                 android:layout_height="wrap_content"
+                 android:layout_weight="1"
+                 android:text="视频页开关"
+                 android:textSize="15sp"
+                 android:textColor="@color/white"/>
+
+          <androidx.appcompat.widget.SwitchCompat
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:id="@+id/settings_sw_videopage"
+                  app:thumbTint="@color/switch_thumb_tint"
+                  app:trackTint="@color/switch_track_tint"/>
+      </LinearLayout>
 
     <!-- 主题 -->
     <TextView
@@ -764,7 +797,8 @@
                 app:trackTint="@color/switch_track_tint"/>
     </LinearLayout>
 
-    <!-- 配置折叠行：点按展开/收起以下调节项（默认收起）；箭头与“关于”区同款，展开时转 90° 朝下 -->
+    <!-- 配置折叠行：点按展开/收起以下调节项（默认收起）；箭头与“关于”区同款，展开时转 90° 朝下。
+         文字与其他设置项行统一白色（原 grey_light 与右侧辅助小字同色，观感像不可点的说明文字） -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="44dp"
@@ -781,7 +815,7 @@
                 android:layout_weight="1"
                 android:text="配置"
                 android:textSize="15sp"
-                android:textColor="@color/grey_light"/>
+                android:textColor="@color/white"/>
 
         <ImageView
                 android:layout_width="16dp"
@@ -999,46 +1033,7 @@
     </LinearLayout>
     </LinearLayout>
 
-    <!-- 音效：均衡器/低音/声场/响度（弹窗与视频页设置→音效同一弹窗同一套设置，改动即时生效） -->
-    <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:layout_marginTop="32dp"
-            android:text="音效"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:textColor="@color/white"/>
-
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="?attr/selectableItemBackground"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:id="@+id/settings_row_audiofx">
-
-        <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="音效设置"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:textColor="@color/white"/>
-
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_tv_audiofx_status"
-                android:text="未启用"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"/>
-    </LinearLayout>
-
-    <!-- 关于 -->
+    <!-- 关于（音效区已并入“播放”，此处不再有独立音效标题） -->
     <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -592,15 +592,7 @@ public class MainActivity extends AppCompatActivity
 
     /** 按系统版本申请存储权限；Android 13+ 额外申请通知权限（通知栏控制依赖） */
     private void requestNeededPermissions() {
-        String[] storagePerms;
-        if (Build.VERSION.SDK_INT >= 33) {
-            storagePerms = new String[]{Manifest.permission.READ_MEDIA_AUDIO};
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            storagePerms = new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
-        } else {
-            storagePerms = new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE};
-        }
+        String[] storagePerms = storagePerms();
         boolean need = false;
         for (String p : storagePerms) {
             if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
@@ -618,6 +610,17 @@ public class MainActivity extends AppCompatActivity
                     new String[]{Manifest.permission.POST_NOTIFICATIONS},
                     REQUEST_NOTIFICATION_PERMISSION);
         }
+    }
+
+    /** 存储权限集（申请与回调校验共用同一版本分支，防口径漂移） */
+    private String[] storagePerms() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return new String[]{Manifest.permission.READ_MEDIA_AUDIO};
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+        }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE};
     }
 
     private void showPlaylistPopup() {
@@ -1725,6 +1728,25 @@ public class MainActivity extends AppCompatActivity
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_STORAGE_PERMISSION) {
+            // 授权完成后补扫一次：首次安装时 ensureMusicLoaded 已在弹框期间
+            // 跑过（无权限扫出空列表、listLoaded 已置位），不补扫的话列表
+            // 保持空直到重启 app。重扫后无选中曲目自动选回上次的（无记录
+            // 则第一首），不自动出声；拒绝授权不动作（空列表自说明）
+            boolean granted = true;
+            for (String p : storagePerms()) {
+                if (ContextCompat.checkSelfPermission(this, p)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    granted = false;
+                    break;
+                }
+            }
+            if (granted && musicService != null) {
+                musicService.rescanAfterPermissionGranted();
+                refreshUiFromService();
+            }
+            return;
+        }
         if (requestCode == REQUEST_VIDEO_PERMISSION) {
             // 不看 grantResults（多权限请求顺序不定）：授权态以系统当前状态为准。
             // 授权成功（含部分授权）：记「授权过一次」并扫描；拒绝/被收回：空态
