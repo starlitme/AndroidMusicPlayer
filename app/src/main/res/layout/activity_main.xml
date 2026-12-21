@@ -27,13 +27,15 @@
                 android:orientation="vertical"
                 android:id="@+id/local_music_content_home">
 
-            <!-- 标题栏（两态：标题态/搜索态） -->
+            <!-- 标题栏（两态：标题态/搜索态）；融入页面底色（black_light，
+                 与内容浑然一体无色带，夜间 #1E1E1E 全黑沉浸，日间浅灰），
+                 下方 1dp divider 分隔 Tab 行 -->
             <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:background="@color/black"
+                    android:background="@color/black_light"
                     android:paddingLeft="16dp"
                     android:paddingRight="16dp">
 
@@ -407,13 +409,14 @@
                 android:visibility="gone"
                 android:id="@+id/local_music_content_playlist">
 
-            <!-- 歌单标题栏：常态（歌单 | 导入图标 | 新建图标）与多选态（已选 N | 全选 | 导出 | 取消）互斥 -->
+            <!-- 歌单标题栏：常态（歌单 | 导入图标 | 新建图标）与多选态（已选 N | 全选 | 导出 | 取消）互斥；
+                 融入页面底色（同曲库标题栏） -->
             <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:background="@color/black"
+                    android:background="@color/black_light"
                     android:paddingLeft="16dp"
                     android:paddingRight="10dp">
 
@@ -591,13 +594,14 @@
                 android:visibility="gone"
                 android:id="@+id/local_music_content_video">
 
-            <!-- 片库标题栏：片库 | 共 N 个 -->
+            <!-- 片库标题栏：片库 | 共 N 个（融入页面底色，同曲库/歌单页，
+                 避免切 Tab 时标题栏颜色跳变） -->
             <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:background="@color/black"
+                    android:background="@color/black_light"
                     android:paddingLeft="16dp"
                     android:paddingRight="16dp">
 

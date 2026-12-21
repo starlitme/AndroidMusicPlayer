@@ -9,8 +9,9 @@
         <item name="colorSecondary">@color/teal_200</item>
         <item name="colorSecondaryVariant">@color/teal_200</item>
         <item name="colorOnSecondary">@color/black</item>
-        <!-- Status bar color. -->
-        <item name="android:statusBarColor" tools:targetApi="l">?attr/colorPrimaryVariant</item>
+        <!-- Status bar color：融入页面底色（与标题栏同步 black_light，
+             夜 #1E1E1E），顶部无亮带 -->
+        <item name="android:statusBarColor" tools:targetApi="l">@color/black_light</item>
         <!-- 夜间深色状态栏保持浅色图标 -->
         <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
         <!-- Customize your theme here. -->

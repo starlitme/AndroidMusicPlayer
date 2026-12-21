@@ -33,6 +33,7 @@ import org.jaudiotagger.tag.FieldKey;
 import org.jaudiotagger.tag.Tag;
 import org.jaudiotagger.tag.images.AndroidArtwork;
 import org.jaudiotagger.tag.images.Artwork;
+import org.jaudiotagger.tag.reference.PictureTypes;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -1308,16 +1309,55 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         try {
             if (coverOp == COVER_CHANGED && coverBytes != null && coverBytes.length > 0) {
                 tag.deleteArtworkField();
-                AndroidArtwork art = new AndroidArtwork();
-                art.setBinaryData(coverBytes);
-                art.setMimeType("image/jpeg");
-                art.setDescription("");
-                tag.setField(art);
+                tag.setField(createCoverArtwork(coverBytes));
             } else if (coverOp == COVER_REMOVED) {
                 tag.deleteArtworkField();
             }
         } catch (Throwable ignored) {
             // 封面字段个别格式不支持时跳过，不阻断文本字段保存
+        }
+    }
+
+    /** 尝试解码图片头取宽高（不占内存；失败返回 int[2]={0,0}）。
+     *  FLAC 的 PICTURE 块带宽高字段，部分严格工具会显示，顺手补齐 */
+    private static int[] imageSizeOf(byte[] jpeg) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, o);
+            if (o.outWidth > 0 && o.outHeight > 0) {
+                return new int[]{o.outWidth, o.outHeight};
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{0, 0};
+    }
+
+    /** 构造封面写入件。FLAC 写入的根因修复：jaudiotagger 3.0.1 的
+     *  AndroidArtwork.setImageFromData() 是未实现的空壳（恒抛
+     *  UnsupportedOperationException），而 FlacTag.createField(Artwork)
+     *  在构造 PICTURE 块前必调它——MP3 的 ID3 路径不调该方法所以正常，
+     *  FLAC 因此被外层 catch 静默吞掉，封面一个字节都写不进去。
+     *  DirectArtwork 重写为直接放行（字节已就绪无需解码），并补齐
+     *  PICTURE/APIC 规范字段：pictureType=封面(DEFAULT_ID)、宽高取图片头 */
+    private static Artwork createCoverArtwork(byte[] jpeg) {
+        DirectArtwork art = new DirectArtwork();
+        art.setBinaryData(jpeg);
+        art.setMimeType("image/jpeg");
+        art.setDescription("");
+        art.setPictureType(PictureTypes.DEFAULT_ID);
+        int[] size = imageSizeOf(jpeg);
+        art.setWidth(size[0]);
+        art.setHeight(size[1]);
+        return art;
+    }
+
+    /** AndroidArtwork 子类：承袭全部字节/元数据存取，仅把未实现的
+     *  setImageFromData() 解除为恒 true（写入校验即通过） */
+    private static class DirectArtwork extends AndroidArtwork {
+        @Override
+        public boolean setImageFromData() {
+            return true;
         }
     }
 
