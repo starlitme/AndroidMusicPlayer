@@ -72,6 +72,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private View titleBar;
     private View titleDivider;
     private View headerTintView;
+    /** 液态玻璃真效果覆盖层（API33+：抓内容层背景→模糊→折射→描边） */
+    private GlassOverlayView glassOverlay;
     // ===== 吸顶播放全部行（滑上去钉在标题栏下，与组内页同款；歌单版无排序键） =====
     private View stickyBar;
     private TextView stickyPlayTv;
@@ -203,6 +205,35 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         applyCoverTheme(null);
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
         initMiniBar();
+        initGlassOverlay();
+    }
+
+    /** 液态玻璃覆盖层：绑定歌单内容层与迷你栏胶囊 */
+    private void initGlassOverlay() {
+        glassOverlay = findViewById(R.id.pldetail_glass_overlay);
+        if (glassOverlay == null) {
+            return;
+        }
+        glassOverlay.bind(findViewById(R.id.pldetail_content), findViewById(R.id.mini_bar));
+    }
+
+    /** 液态玻璃开关（与主页同款）：API33+ 真玻璃覆盖层；低版本退回 tint 玻璃底 */
+    private void applyLiquidGlass() {
+        boolean prefOn = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_LIQUID_GLASS, false);
+        boolean nativeGlass = prefOn && android.os.Build.VERSION.SDK_INT >= 33 && glassOverlay != null;
+        View capsule = findViewById(R.id.mini_bar);
+        if (capsule != null) {
+            capsule.setBackgroundResource(nativeGlass
+                    ? R.drawable.floating_mini_bar_glass_outline
+                    : (prefOn ? R.drawable.floating_mini_bar_glass_bg
+                            : R.drawable.floating_mini_bar_bg));
+        }
+        if (glassOverlay != null) {
+            glassOverlay.setBackdropColor(getColor(R.color.group_card_bg));
+            glassOverlay.setGlassEnabled(nativeGlass);
+            glassOverlay.setVisibility(nativeGlass ? View.VISIBLE : View.GONE);
+        }
     }
 
     @Override
@@ -221,6 +252,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     @Override
     protected void onResume() {
         super.onResume();
+        // 液态玻璃开关（从设置页返回即时生效）
+        applyLiquidGlass();
         // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
         if (bound && musicService != null && !musicService.isServiceAlive()) {
             rebindMusicService();
@@ -1019,9 +1052,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     PlaylistStore.Entry eb = playlist.entries.get(b);
                     String ka = f == 1 ? nullSafe(ea.song) : nullSafe(ea.singer);
                     String kb = f == 1 ? nullSafe(eb.song) : nullSafe(eb.singer);
-                    int cmp = coll.compare(ka, kb);
+                    // 拼音混排（中英同序，"阿"="a"）：与曲库/分组排序同口径
+                    int cmp = PinyinSortUtil.compare(ka, kb, coll);
                     if (cmp == 0 && f == 2) {
-                        cmp = coll.compare(nullSafe(ea.song), nullSafe(eb.song));
+                        cmp = PinyinSortUtil.compare(nullSafe(ea.song), nullSafe(eb.song), coll);
                     }
                     return sortAsc ? cmp : -cmp;
                 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 液态玻璃·悬浮迷你栏胶囊背景（设置页开关开启时替换 floating_mini_bar_bg）：
+     半透明白磨砂底（glass_capsule_bg，日 50% 白/夜 20% 白随主题）+ 细白边
+     高光（glass_capsule_stroke，玻璃边缘反光感）+ 全胶囊圆角（30dp）。
+     阴影沿用胶囊自带 elevation（浮起感）——玻璃三要素：透、亮边、浮 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="@color/glass_capsule_bg"/>
+    <corners android:radius="26dp"/>
+    <stroke android:width="0.5dp" android:color="@color/glass_capsule_stroke"/>
+</shape>

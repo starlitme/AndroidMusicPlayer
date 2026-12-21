@@ -205,12 +205,11 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:id="@+id/settings_sw_mix"
-                app:thumbTint="@color/switch_thumb_tint"
-                app:trackTint="@color/switch_track_tint"/>
+                android:id="@+id/settings_sw_mix" />
     </LinearLayout>
 
     <!-- 音效入口（原独立“音效”区并入“播放”：同为听感控制）：均衡器/
@@ -272,12 +271,11 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-          <androidx.appcompat.widget.SwitchCompat
+          <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_tagedit"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:id="@+id/settings_sw_tagedit" />
       </LinearLayout>
 
       <!-- 在线标签匹配（并入“标签”区，取消独立标题）：折叠配置，同状态栏
@@ -364,12 +362,11 @@
                      android:id="@+id/settings_tv_match_itunes_url"/>
          </LinearLayout>
 
-         <androidx.appcompat.widget.SwitchCompat
+         <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_itunes"
-                 app:thumbTint="@color/switch_thumb_tint"
-                 app:trackTint="@color/switch_track_tint"/>
+                 android:id="@+id/settings_sw_match_itunes" />
      </LinearLayout>
 
      <LinearLayout
@@ -405,12 +402,11 @@
                      android:id="@+id/settings_tv_match_qq_url"/>
          </LinearLayout>
 
-         <androidx.appcompat.widget.SwitchCompat
+         <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_qq"
-                 app:thumbTint="@color/switch_thumb_tint"
-                 app:trackTint="@color/switch_track_tint"/>
+                 android:id="@+id/settings_sw_match_qq" />
      </LinearLayout>
 
      <LinearLayout
@@ -446,12 +442,11 @@
                      android:id="@+id/settings_tv_match_wy_url"/>
          </LinearLayout>
 
-         <androidx.appcompat.widget.SwitchCompat
+         <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_wy"
-                 app:thumbTint="@color/switch_thumb_tint"
-                 app:trackTint="@color/switch_track_tint"/>
+                 android:id="@+id/settings_sw_match_wy" />
      </LinearLayout>
 
      <LinearLayout
@@ -487,12 +482,11 @@
                      android:id="@+id/settings_tv_match_deezer_url"/>
          </LinearLayout>
 
-         <androidx.appcompat.widget.SwitchCompat
+         <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_deezer"
-                 app:thumbTint="@color/switch_thumb_tint"
-                 app:trackTint="@color/switch_track_tint"/>
+                 android:id="@+id/settings_sw_match_deezer" />
      </LinearLayout>
 
      <!-- MusicBrainz：官方开放免key 源（默认关，需在设置手动开启；
@@ -530,12 +524,11 @@
                      android:id="@+id/settings_tv_match_mb_url"/>
          </LinearLayout>
 
-         <androidx.appcompat.widget.SwitchCompat
+         <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                  android:layout_width="wrap_content"
                  android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_mb"
-                 app:thumbTint="@color/switch_thumb_tint"
-                 app:trackTint="@color/switch_track_tint"/>
+                 android:id="@+id/settings_sw_match_mb" />
      </LinearLayout>
 
       <LinearLayout
@@ -571,12 +564,11 @@
                       android:text="标签与歌词分域接入"/>
           </LinearLayout>
 
-          <androidx.appcompat.widget.SwitchCompat
+          <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_kugou"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:id="@+id/settings_sw_match_kugou" />
       </LinearLayout>
 
       <LinearLayout
@@ -612,12 +604,11 @@
                       android:text="标签与歌词分域接入"/>
           </LinearLayout>
 
-          <androidx.appcompat.widget.SwitchCompat
+          <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_kuwo"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:id="@+id/settings_sw_match_kuwo" />
       </LinearLayout>
 
       <LinearLayout
@@ -653,12 +644,11 @@
                       android:id="@+id/settings_tv_match_lrclib_url"/>
           </LinearLayout>
 
-          <androidx.appcompat.widget.SwitchCompat
+          <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_lrclib"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:id="@+id/settings_sw_match_lrclib" />
       </LinearLayout>
 
       </LinearLayout><!-- settings_match_cfg 折叠区结束 -->
@@ -692,12 +682,11 @@
                  android:textSize="15sp"
                  android:textColor="@color/white"/>
 
-          <androidx.appcompat.widget.SwitchCompat
+          <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_videopage"
-                  app:thumbTint="@color/switch_thumb_tint"
-                  app:trackTint="@color/switch_track_tint"/>
+                  android:id="@+id/settings_sw_videopage" />
       </LinearLayout>
 
     <!-- 主题 -->
@@ -728,13 +717,12 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:id="@+id/settings_sw_follow"
-                android:checked="true"
-                app:thumbTint="@color/switch_thumb_tint"
-                app:trackTint="@color/switch_track_tint"/>
+                android:checked="true" />
     </LinearLayout>
 
     <!-- 手动深浅色（跟随系统开启时禁用置灰） -->
@@ -754,12 +742,36 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:id="@+id/settings_sw_dark"
-                app:thumbTint="@color/switch_thumb_tint"
-                app:trackTint="@color/switch_track_tint"/>
+                android:id="@+id/settings_sw_dark" />
+    </LinearLayout>
+
+    <!-- 液态玻璃：迷你栏/TAB 栏胶囊换半透明磨砂玻璃底（半透明白+白边高光，
+         跟随日夜主题色；默认关保持原实底观感） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="液态玻璃"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_sw_liquid_glass" />
     </LinearLayout>
 
     <!-- 状态栏歌词 -->
@@ -789,12 +801,11 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:id="@+id/settings_sw_sblrc"
-                app:thumbTint="@color/switch_thumb_tint"
-                app:trackTint="@color/switch_track_tint"/>
+                android:id="@+id/settings_sw_sblrc" />
     </LinearLayout>
 
     <!-- 配置折叠行：点按展开/收起以下调节项（默认收起）；箭头与“关于”区同款，展开时转 90° 朝下。
@@ -960,7 +971,7 @@
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:layout_marginLeft="6dp"
-                    android:background="#FFFFFFFF"
+                    android:background="#FFE0E0E0"
                     android:tag="sblrc_color_0"
                     android:contentDescription="@null"/>
 
@@ -968,7 +979,7 @@
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:layout_marginLeft="6dp"
-                    android:background="#FFFF3A3A"
+                    android:background="#FFE8857F"
                     android:tag="sblrc_color_1"
                     android:contentDescription="@null"/>
 
@@ -976,7 +987,7 @@
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:layout_marginLeft="6dp"
-                    android:background="#FF00D0FF"
+                    android:background="#FF64B5D6"
                     android:tag="sblrc_color_2"
                     android:contentDescription="@null"/>
 
@@ -984,7 +995,7 @@
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:layout_marginLeft="6dp"
-                    android:background="#FF3AE06B"
+                    android:background="#FF7BC496"
                     android:tag="sblrc_color_3"
                     android:contentDescription="@null"/>
 
@@ -992,7 +1003,7 @@
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:layout_marginLeft="6dp"
-                    android:background="#FFFFC13A"
+                    android:background="#FF9575CD"
                     android:tag="sblrc_color_4"
                     android:contentDescription="@null"/>
 
@@ -1024,12 +1035,11 @@
                 android:textSize="15sp"
                 android:textColor="@color/white"/>
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
+                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:id="@+id/settings_sw_sblrc_pill"
-                app:thumbTint="@color/switch_thumb_tint"
-                app:trackTint="@color/switch_track_tint"/>
+                android:id="@+id/settings_sw_sblrc_pill" />
     </LinearLayout>
     </LinearLayout>
 

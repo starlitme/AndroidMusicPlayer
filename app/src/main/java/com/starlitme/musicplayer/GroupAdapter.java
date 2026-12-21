@@ -113,12 +113,22 @@ public class GroupAdapter extends RecyclerView.Adapter<GroupAdapter.GroupViewHol
         this.listener = l;
     }
 
-    /** 按取值分桶建组并按组名拼音排序（Collator 与列表排序一致）。
+    /** 按取值分桶建组并按拼音混排（中英同序，"阿"="a"——与索引条首字母
+     *  分桶对齐；旧版纯 Collator 会把中文组全部排到英文组之后，索引条
+     *  跳转到的是英文组而中文组永远在后）。
      *  keyOf: bean → 组键（歌手名/专辑名/歌曲父目录路径 —— 同名不合并的唯一键）；
      *  titleOf: 组键 → 行标题（文件夹 Tab 显示目录名）；
      *  subtitleOf: 组键 → 行副标题（文件夹 Tab 显示完整路径，其余空） */
     public static List<Group> buildGroups(List<LocalMusicBean> data, KeyOf keyOf) {
-        Map<String, Group> map = new TreeMap<>(java.text.Collator.getInstance(java.util.Locale.CHINA));
+        final java.text.Collator coll =
+                java.text.Collator.getInstance(java.util.Locale.CHINA);
+        Map<String, Group> map = new TreeMap<>(
+                new java.util.Comparator<String>() {
+                    @Override
+                    public int compare(String a, String b) {
+                        return PinyinSortUtil.compare(a, b, coll);
+                    }
+                });
         for (int i = 0; i < data.size(); i++) {
             String key = keyOf.keyOf(data.get(i));
             Group g = map.get(key);

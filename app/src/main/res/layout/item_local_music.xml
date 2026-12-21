@@ -109,7 +109,9 @@
             android:textColor="@color/grey_light"/>
 
     <!-- 更多操作三点：点击弹菜单（下一首播放/添加至播放列表…）；
-         视觉 16dp（padding 4dp 撑满 24dp 容器：点击区不缩水） -->
+         视觉 16dp（padding 4dp 撑满 24dp 容器：点击区不缩水）。
+         次级灰 grey_light（日 #757575/夜 #8F8F8F 随主题）——与文字次级信息
+         同档弱化（原 white 主文字色过重） -->
     <ImageView
             android:layout_width="24dp"
             android:layout_height="24dp"
@@ -117,7 +119,7 @@
             android:id="@+id/item_local_music_more"
             android:layout_marginLeft="10dp"
             android:src="@drawable/ic_more_vert"
-            android:tint="@color/white"
+            android:tint="@color/grey_light"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@null"/>
 </LinearLayout>

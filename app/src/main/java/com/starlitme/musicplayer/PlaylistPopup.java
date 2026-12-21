@@ -52,8 +52,11 @@ public class PlaylistPopup {
         final boolean forceDark = themeMode == THEME_FORCE_DARK;
         final int cardColor = forceDark ? 0xF2202020 : host.getColor(R.color.floating_bar_bg);
         final int strokeColor = forceDark ? 0x33FFFFFF : host.getColor(R.color.floating_bar_stroke);
-        final int titleColor = forceDark ? 0xFFB4B4B4 : host.getColor(R.color.grey_light);
-        final int textColor = forceDark ? 0xFFF2F2F2 : host.getColor(R.color.white);
+        // 强制深色板与「跟随系统·夜间」板同值（标题 8F8F8F / 正文 D0D0D0）：
+        // 播放页弹窗与主页 mini 栏暗色弹窗观感一致（旧 B4B4B4/F2F2F2 偏亮，
+        // 两入口色差可辨——用户实测反馈）
+        final int titleColor = forceDark ? 0xFF8F8F8F : host.getColor(R.color.grey_light);
+        final int textColor = forceDark ? 0xFFD0D0D0 : host.getColor(R.color.white);
         final int curColor = forceDark ? 0xFFEC4141 : host.getColor(R.color.neteas_red);
         final LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.VERTICAL);

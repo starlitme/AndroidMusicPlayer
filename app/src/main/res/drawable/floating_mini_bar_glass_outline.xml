@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 液态玻璃·迷你栏胶囊「透明轮廓」：API33+ 真玻璃模式下用作胶囊背景——
+     玻璃本体由 GlassOverlayView 画（模糊+折射+高光），这里只保留形状
+     让 elevation 阴影/轮廓仍生效（solid 全透明） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#00000000"/>
+    <corners android:radius="26dp"/>
+</shape>

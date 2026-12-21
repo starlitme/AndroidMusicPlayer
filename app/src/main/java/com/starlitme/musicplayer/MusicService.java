@@ -367,6 +367,9 @@ public class MusicService extends MediaSessionService {
     public static final String KEY_TAG_EDIT_ENABLED = "tag_edit_enabled";
     /** 视频页开关（主页底栏「片库」Tab 显隐，读本地视频；默认关） */
     public static final String KEY_VIDEO_PAGE_ENABLED = "video_page_enabled";
+    /** 液态玻璃浮层开关（迷你栏/TAB 栏胶囊换半透明磨砂玻璃底；默认关保持原观感，
+     *  设置页开关控制，MainActivity.onResume 应用） */
+    public static final String KEY_LIQUID_GLASS = "liquid_glass";
     /** 视频快进/快退单次时长（秒，控制条官方 -/+ 按钮；默认 10） */
     public static final String KEY_VIDEO_SEEK_SEC = "video_seek_sec";
     /** 视频长按快进倍速（2/2.5/3/4；默认 3） */

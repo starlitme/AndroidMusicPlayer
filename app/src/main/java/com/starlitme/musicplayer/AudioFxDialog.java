@@ -498,11 +498,16 @@ public final class AudioFxDialog {
         return t;
     }
 
-    /** 设置页同款开关（网易云红 thumb/track tint） */
+    /** 设置页同款开关：官方 MaterialSwitch（M3 令牌由局部 ThemeOverlay 提供，
+     *  与设置页 16 个开关同一套配色与规格） */
     private static SwitchCompat mkSwitch(Context ctx) {
-        SwitchCompat sw = new SwitchCompat(ctx);
-        sw.setThumbTintList(ContextCompat.getColorStateList(ctx, R.color.switch_thumb_tint));
-        sw.setTrackTintList(ContextCompat.getColorStateList(ctx, R.color.switch_track_tint));
+        Context themed = new androidx.appcompat.view.ContextThemeWrapper(
+                ctx, R.style.ThemeOverlay_MusicPlayer_SwitchM3);
+        com.google.android.material.materialswitch.MaterialSwitch sw =
+                new com.google.android.material.materialswitch.MaterialSwitch(themed);
+        // 与设置页同款缩放（官方 M3 默认尺寸偏大）
+        sw.setScaleX(0.8f);
+        sw.setScaleY(0.8f);
         return sw;
     }
 

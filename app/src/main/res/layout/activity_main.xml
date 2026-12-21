@@ -14,6 +14,7 @@
          列表满屏延伸到底（不再整块让位），尾部可见性由各 RecyclerView 自身的
          clipToPadding=false + paddingBottom 保证（滚动时最后一行滚出浮层区） -->
     <LinearLayout
+            android:id="@+id/local_music_content_root"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
@@ -357,7 +358,7 @@
                     android:layout_weight="1">
 
                 <!-- 满屏延伸（clipToPadding=false）：滚动中行从悬浮迷你栏底下穿过；
-                     底 padding 134dp = 迷你栏顶 136dp（76 padding + 60 胶囊）- 2dp：
+                     底 padding 122dp = 迷你栏顶 124dp（72 padding + 52 胶囊）- 2dp：
                      滚到底时末行底缘压进栏顶下 2dp，不露背景缝——行内自带
                      12dp 底 padding，内容完整露出在栏顶之上（不裁字） -->
                 <androidx.recyclerview.widget.RecyclerView
@@ -365,20 +366,27 @@
                         android:layout_height="match_parent"
                         android:overScrollMode="never"
                         android:clipToPadding="false"
-                        android:paddingBottom="134dp"
+                        android:paddingBottom="122dp"
                         android:id="@+id/local_music_rv"/>
 
+                <!-- 索引条：底缘停在迷你栏顶（124dp=72 底栏预留+52 胶囊，迷你栏收紧 60→52 后同步降 8dp），
+                     不再伸进迷你栏/TAB 区被盖住点不到；字母区随可用高度压缩 -->
                 <com.starlitme.musicplayer.SideIndexBar
                         android:layout_width="wrap_content"
                         android:layout_height="match_parent"
                         android:layout_gravity="end"
+                        android:layout_marginBottom="124dp"
                         android:visibility="gone"
                         android:id="@+id/local_music_side_index"/>
 
+                <!-- 气泡：gravity 只留 end（顶部锚定）——MainActivity 用
+                     translationY 精确放到触点处，若带 center_vertical 会
+                     叠加半屏偏移（气泡飞到屏幕另一半的根因）；
+                     marginEnd 40：右缘距条左缘 10dp，贴在字母旁 -->
                 <TextView
                         android:layout_width="64dp"
                         android:layout_height="64dp"
-                        android:layout_gravity="end|center_vertical"
+                        android:layout_gravity="end"
                         android:layout_marginEnd="40dp"
                         android:background="@drawable/index_bubble_bg"
                         android:gravity="center"
@@ -538,14 +546,14 @@
                     android:layout_weight="1">
 
                 <!-- 满屏延伸（同曲库列表）：滚动中行从悬浮迷你栏底下穿过；
-                     底 padding 134dp 同曲库（末行底缘压迷你栏顶下 2dp，
+                     底 padding 122dp 同曲库（末行底缘压迷你栏顶下 2dp，
                      行内 10dp 底 padding 保证内容完整露出不裁字） -->
                 <androidx.recyclerview.widget.RecyclerView
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:overScrollMode="never"
                         android:clipToPadding="false"
-                        android:paddingBottom="134dp"
+                        android:paddingBottom="122dp"
                         android:id="@+id/playlist_rv"/>
 
                 <LinearLayout
@@ -620,14 +628,14 @@
                     android:layout_height="0dp"
                     android:layout_weight="1">
 
-                <!-- 满屏延伸（同曲库/歌单列表）：底 padding 134dp，
+                <!-- 满屏延伸（同曲库/歌单列表）：底 padding 122dp（迷你栏收紧 60→52 后同步降 8dp），
                      末行完整露出在悬浮迷你栏之上 -->
                 <androidx.recyclerview.widget.RecyclerView
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:overScrollMode="never"
                         android:clipToPadding="false"
-                        android:paddingBottom="134dp"
+                        android:paddingBottom="122dp"
                         android:id="@+id/video_rv"/>
 
                 <LinearLayout
@@ -674,6 +682,14 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- 液态玻璃真效果覆盖层（API33+）：抓取下层内容 → 模糊 + AGSL 折射 + 高光，
+         画在迷你栏/TAB 栏胶囊位置；开启且系统支持时由 MainActivity 显示，否则 GONE -->
+    <com.starlitme.musicplayer.GlassOverlayView
+            android:id="@+id/local_music_glass_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone"/>
+
     <!-- 悬浮迷你播放栏（胶囊：左黑胶圆凸/右对称圆边，浮于内容之上，
          悬浮底栏上方；布局细节 view_floating_mini_bar） -->
     <include
@@ -681,22 +697,22 @@
             layout="@layout/view_floating_mini_bar"/>
 
     <!-- 悬浮底部导航（胶囊，root 层叠底）：距屏底 8dp，底部居中。
-         注意：include 的宽高必写且会覆盖内布局根的尺寸——高度 60dp 以此处为准
-         （view_bottom_nav 根里写的 60dp 会被覆盖，仅作文档），宽度 wrap 即内容宽。
-         60dp 与悬浮迷你栏胶囊等高（两者高度统一） -->
+         注意：include 的宽高必写且会覆盖内布局根的尺寸——高度 56dp 以此处为准
+         （view_bottom_nav 根里写的 56dp 会被覆盖，仅作文档），宽度 wrap 即内容宽。
+         56dp=图标文字零间距收紧后的栏高（原 60dp，随间距 4dp 同减） -->
     <include
             android:id="@+id/local_music_bottom_nav"
             layout="@layout/view_bottom_nav"
             android:layout_width="wrap_content"
-            android:layout_height="60dp"
+            android:layout_height="56dp"
             android:layout_gravity="bottom|center_horizontal"
             android:layout_marginBottom="8dp"/>
 
-    <!-- 底栏遮罩拦截层：整行覆盖底栏及其下方区域（高 68dp，clickable=true
+    <!-- 底栏遮罩拦截层：整行覆盖底栏及其下方区域（高 64dp=导航 56+底距 8，clickable=true
          吃掉胶囊下方与两侧的误触 tap；列表只是滚不动此区域，滚动不受影响） -->
     <View
             android:layout_width="match_parent"
-            android:layout_height="68dp"
+            android:layout_height="64dp"
             android:layout_gravity="bottom"
             android:layout_marginBottom="4dp"
             android:clickable="true"

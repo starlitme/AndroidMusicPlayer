@@ -2,16 +2,18 @@
 <!-- 悬浮底部导航（胶囊造型，与悬浮迷你栏同风格）：曲库 | 歌单 | 片库。
       - 片库 Tab 由设置页「视频页开关」控制显隐（关=回两 Tab 现状，开关关闭时
         隐藏且不占位，歌单仍在曲库右侧；开=三 Tab 并排、歌单居中）
-      - 图标在上、文字在下（垂直排列），选中态（红字粗体+图标红）由 Java 控制，
-        选中 Tab 灰阶胶囊背景（nav_tab_pill_bg selector 与 TAB 栏同款全胶囊，
-        无涟漪）；胶囊纵向留 4dp 边距不顶胶囊圆角，横向留 3dp
+      - 图标在上、文字在下（垂直排列）；图标与文字零间距（矢量自带内边距）
+        ——整栏高度由旧 60dp 收紧到 56dp（收紧量=原间距 4dp，高度随间距同减）
+      - 选中态（红字粗体+图标红）由 Java 控制，选中 Tab 灰阶胶囊背景
+        （nav_tab_pill_bg selector 与 TAB 栏同款全胶囊，无涟漪）；胶囊纵向
+        留 4dp 边距不顶胶囊圆角，横向留 3dp
       - 收窄居中：整条 wrap_content 由 activity_main 底部居中悬浮，每个 Tab 定宽
         92dp，Tab 紧凑相邻，不再拉伸全屏宽
-      - 60dp 高全胶囊（floating_nav_bar_bg 圆角 30dp，与悬浮迷你栏胶囊等高），elevation 6dp -->
+      - 56dp 高全胶囊（floating_nav_bar_bg 圆角 28dp），elevation 6dp -->
 <LinearLayout
         xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="wrap_content"
-        android:layout_height="60dp"
+        android:layout_height="56dp"
         android:orientation="horizontal"
         android:background="@drawable/floating_nav_bar_bg"
         android:elevation="6dp"
@@ -40,7 +42,6 @@
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:text="曲库"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -71,7 +72,6 @@
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:text="歌单"
                 android:textSize="13sp"
                 android:textColor="@color/grey_light"
@@ -104,7 +104,6 @@
         <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:text="片库"
                 android:textSize="13sp"
                 android:textColor="@color/grey_light"

@@ -79,6 +79,8 @@ public class MainActivity extends AppCompatActivity
     /** 分组页右侧快速索引条与导航气泡（仅分组 Tab 显示） */
     private SideIndexBar sideIndexBar;
     private TextView indexBubble;
+    /** 液态玻璃真效果覆盖层（API33+：内容背景捕获→模糊→折射→高光） */
+    private GlassOverlayView glassOverlay;
     /** Tab/分组浏览 */
     private View toolbarView;
     private int currentTab = 0; // 0单曲 1歌手 2专辑 3文件夹
@@ -194,6 +196,7 @@ public class MainActivity extends AppCompatActivity
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         initView();
+        initGlassOverlay();
         requestNeededPermissions();
         // 返回键：多选/搜索态优先退出（OnBackPressedCallback，见方法注释）
         setupBackHandling();
@@ -236,6 +239,47 @@ public class MainActivity extends AppCompatActivity
         }
         // 片库 Tab 显隐随设置页开关刷新（从设置页返回即时生效）
         applyVideoTabVisibility();
+        // 液态玻璃浮层开关：迷你栏/TAB 栏胶囊换半透明磨砂玻璃底（设置页开关）
+        applyLiquidGlass();
+    }
+
+    /** 液态玻璃覆盖层初始化：绑定内容层（背景捕获来源）与两个胶囊视图 */
+    private void initGlassOverlay() {
+        glassOverlay = findViewById(R.id.local_music_glass_overlay);
+        if (glassOverlay == null) {
+            return;
+        }
+        glassOverlay.bind(findViewById(R.id.local_music_content_root),
+                findViewById(R.id.mini_bar),
+                findViewById(R.id.local_music_bottom_nav));
+    }
+
+    /** 液态玻璃浮层（设置页开关）：API33+ 走真玻璃覆盖层（GlassOverlayView：抓背景→
+     *  模糊→AGSL 折射→高光），胶囊背景换成全透明轮廓（只留阴影+给覆盖层让位）；
+     *  API<33 没有 RuntimeShader，退回原来的半透明 tint 玻璃 drawable（无模糊折射）。
+     *  默认关=原实底浮层观感 */
+    private void applyLiquidGlass() {
+        boolean prefOn = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_LIQUID_GLASS, false);
+        boolean nativeGlass = prefOn && Build.VERSION.SDK_INT >= 33 && glassOverlay != null;
+        View miniCapsule = findViewById(R.id.mini_bar);
+        if (miniCapsule != null) {
+            miniCapsule.setBackgroundResource(nativeGlass
+                    ? R.drawable.floating_mini_bar_glass_outline
+                    : (prefOn ? R.drawable.floating_mini_bar_glass_bg
+                            : R.drawable.floating_mini_bar_bg));
+        }
+        View navBar = findViewById(R.id.local_music_bottom_nav);
+        if (navBar != null) {
+            navBar.setBackgroundResource(nativeGlass
+                    ? R.drawable.floating_nav_bar_glass_outline
+                    : (prefOn ? R.drawable.floating_nav_bar_glass_bg
+                            : R.drawable.floating_nav_bar_bg));
+        }
+        if (glassOverlay != null) {
+            glassOverlay.setGlassEnabled(nativeGlass);
+            glassOverlay.setVisibility(nativeGlass ? View.VISIBLE : View.GONE);
+        }
     }
 
     /** 断开旧绑定重新 startService+bind：拉起重建服务（新实例经

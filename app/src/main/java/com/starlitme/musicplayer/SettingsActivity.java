@@ -70,6 +70,7 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        scaleMaterialSwitches(getWindow().getDecorView());
         // 返回键与标题栏返回一致（见 setupBackHandling 注释）
         setupBackHandling();
         minDurationEt = findViewById(R.id.settings_et_min_duration);
@@ -87,10 +88,33 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         initMixSwitch(prefs);
         initTagEditSwitch(prefs);
         initVideoPageSwitch(prefs);
+        initLiquidGlassSwitch(prefs);
         initTagMatchSources(this, prefs);
         initStatusBarLrc(prefs);
         initAudioFx(prefs);
         initAbout();
+    }
+
+    /** 官方 MaterialSwitch 默认尺寸偏大（M3 规格轨道 52×32dp、滑块 32dp）：
+     *  统一缩放 0.8 视觉调小。缩放围绕中心 → 右缘会内缩，布局后用实测宽
+     *  把平移补偿回原右缘（右对齐的开关跟其他行右缘一致） */
+    private void scaleMaterialSwitches(View root) {
+        if (root instanceof com.google.android.material.materialswitch.MaterialSwitch) {
+            root.setScaleX(0.8f);
+            root.setScaleY(0.8f);
+            final View sw = root;
+            sw.post(new Runnable() {
+                @Override
+                public void run() {
+                    sw.setTranslationX(sw.getWidth() * (1f - 0.8f) / 2f);
+                }
+            });
+        } else if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) root;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                scaleMaterialSwitches(g.getChildAt(i));
+            }
+        }
     }
 
     /** 音效行：点击开弹窗（与视频页设置菜单同一弹窗同一套设置） */
@@ -250,8 +274,9 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             }
         });
 
-        // 颜色候选（tag 色值随 View 走）；末位为金黄（音质徽标同款官方金）
-        int[] colors = {0xFFFFFFFF, 0xFFFF3A3A, 0xFF00D0FF, 0xFF3AE06B, 0xFFFFC13A, 0xFFD3A03B};
+        // 颜色候选（tag 色值随 View 走）：整体降亮柔化版（无阴影后避免过曝），
+        // 末位仍为金黄（音质徽标同款官方金）；原亮黄位改紫
+        int[] colors = {0xFFE0E0E0, 0xFFE8857F, 0xFF64B5D6, 0xFF7BC496, 0xFF9575CD, 0xFFD3A03B};
         android.view.ViewGroup colorRow = findViewById(R.id.settings_colors_sblrc);
         for (int i = 0; i < colorRow.getChildCount(); i++) {
             final int c = colors[i];
@@ -410,6 +435,19 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 prefs.edit().putBoolean(MusicService.KEY_VIDEO_PAGE_ENABLED, isChecked).apply();
+            }
+        });
+    }
+
+    /** 液态玻璃开关（默认关）：迷你栏/TAB 栏胶囊换半透明磨砂玻璃底
+     *  （半透明白+白边高光，跟随日夜主题色）。MainActivity.onResume 读取应用 */
+    private void initLiquidGlassSwitch(final SharedPreferences prefs) {
+        SwitchCompat lgSw = findViewById(R.id.settings_sw_liquid_glass);
+        lgSw.setChecked(prefs.getBoolean(MusicService.KEY_LIQUID_GLASS, false));
+        lgSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                prefs.edit().putBoolean(MusicService.KEY_LIQUID_GLASS, isChecked).apply();
             }
         });
     }

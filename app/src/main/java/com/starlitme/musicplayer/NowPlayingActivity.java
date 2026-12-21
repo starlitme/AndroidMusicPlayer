@@ -278,7 +278,8 @@ public class NowPlayingActivity extends AppCompatActivity
         likeIv.setOnClickListener(this);
         // 播放页操作行五键恒次级灰（日间模式下 XML tint 对矢量偶发不生效，
         // 程序化 setImageTintList 强制固定——皮肤/收藏/更多三个静态键统一处理；
-        // 喜欢的红/灰、声音图标由各自刷新逻辑管理；右上角分享保持白色跟返回键同款）
+        // 喜欢的红/灰、声音图标由各自刷新逻辑管理；返回键/歌名/分享另在布局
+        // 固定同款灰，整页灰阶统一）
         ImageView collectIv = findViewById(R.id.now_playing_iv_collect);
         ImageView skinIv = findViewById(R.id.now_playing_iv_skin);
         ImageView grayMoreIv = findViewById(R.id.now_playing_iv_more);
@@ -287,6 +288,13 @@ public class NowPlayingActivity extends AppCompatActivity
         collectIv.setImageTintList(grayTint);
         skinIv.setImageTintList(grayTint);
         grayMoreIv.setImageTintList(grayTint);
+        // 控制行五键（进度条下方：模式/上一首/播放/下一首/播放列表）与
+        // 操作行五键统一同灰（原矢量自带纯白，两排观感不一齐）
+        modeIv.setImageTintList(grayTint);
+        playIv.setImageTintList(grayTint);
+        ((ImageView) findViewById(R.id.now_playing_iv_last)).setImageTintList(grayTint);
+        ((ImageView) findViewById(R.id.now_playing_iv_next)).setImageTintList(grayTint);
+        ((ImageView) findViewById(R.id.now_playing_iv_playlist)).setImageTintList(grayTint);
         collectIv.setOnClickListener(this);
         skinIv.setOnClickListener(this);
         findViewById(R.id.now_playing_iv_share).setOnClickListener(this);

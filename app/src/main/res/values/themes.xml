@@ -13,7 +13,7 @@
         <item name="android:statusBarColor" tools:targetApi="l">?attr/colorPrimaryVariant</item>
         <!-- 日间白状态栏配深色图标（夜间由 values-night 覆盖为浅色图标） -->
         <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
-        <!-- Customize your theme here. -->
+<!-- Customize your theme here. -->
         <!-- 开关/勾选类控件激活色：网易云品牌红（设置页主题开关等） -->
         <item name="colorControlActivated">@color/neteas_red</item>
         <!-- PopupMenu（三点/排序菜单）悬浮窗风格：全 App 菜单统一圆角描边
@@ -23,8 +23,28 @@
         <item name="android:popupMenuStyle">@style/Widget.MusicPlayer.PopupMenu</item>
         <item name="popupMenuStyle">@style/Widget.MusicPlayer.PopupMenu</item>
         <!-- 菜单文字色（半透明底上需明确对比）：日间深灰（浅色 75% 白底上读）/        夜间浅灰（深底上读）；弹层尺寸跟随主题文本尺寸 -->
-        <item name="android:textColorPrimary">@color/menu_text</item>
+<item name="android:textColorPrimary">@color/menu_text</item>
         <item name="actionMenuTextColor">@color/menu_text</item>
+    </style>
+
+<!-- 设置页开关：换成官方 Material3 组件 MaterialSwitch（material 1.7.0）。
+         该组件读 M3 颜色令牌（colorPrimaryContainer/colorSurfaceVariant/colorOutline 等），
+         Theme.MaterialComponents 里没有 → 用局部 ThemeOverlay（android:theme 挂在
+         每个开关上，只影响开关子树，不动全局主题）。令牌映射沿用原开关配色：
+         开=红轨白圈；关=浅灰轨+灰描边圈 -->
+    <style name="ThemeOverlay.MusicPlayer.SwitchM3" parent="">
+        <item name="colorPrimary">@color/neteas_red</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorPrimaryContainer">@color/neteas_red</item>
+        <item name="colorOnPrimaryContainer">#FFFFFFFF</item>
+        <item name="colorSurface">#FFFFFFFF</item>
+        <item name="colorOnSurface">#FF333333</item>
+        <item name="colorSurfaceVariant">#FFE0E0E0</item>
+        <item name="colorOnSurfaceVariant">#FF757575</item>
+        <item name="colorOutline">#FFBDBDBD</item>
+        <item name="materialSwitchStyle">@style/Widget.Material3.CompoundButton.MaterialSwitch</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Material3.BodyMedium</item>
+        <item name="minTouchTargetSize">@dimen/mtrl_min_touch_target_size</item>
     </style>
 
     <!-- 外部"打开方式"路由页主题：全透明无动画——文件管理器选本应用播放时
@@ -48,13 +68,13 @@
     </style>
 
     <!-- AlertDialog 覆盖主题：MaterialComponents 下对话框按钮是 TextButton，
-         文字色取 colorPrimary（继承到主题 @color/black：日间=白/夜间=深灰，
-         在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
-         colorAccent/colorSecondary 兼容 AppCompat 旧路径。
-         windowBackground=悬浮窗风格（alert_dialog_bg：16dp 圆角+日白/夜深
-         +0.5dp 细描边，与悬浮迷你栏/底栏同款配色）→ 全 App 弹窗统一样式；
-         遮罩：关闭系统 dim（Android 12+ 不跟随窗体动画，瞬间盖/掀割裂），
-         由 DialogDim 在各弹窗调用处同步做宿主遮罩渐变 -->
+          文字色取 colorPrimary（继承到主题 @color/black：日间=白/夜间=深灰，
+          在对话框背景上两种模式都看不清），overlay 内局部覆盖为网易云红；
+          colorAccent/colorSecondary 兼容 AppCompat 旧路径。
+          windowBackground=悬浮窗风格（alert_dialog_bg：16dp 圆角+日白/夜深
+          +0.5dp 细描边，与悬浮迷你栏/底栏同款配色）→ 全 App 弹窗统一样式；
+          遮罩：关闭系统 dim（Android 12+ 不跟随窗体动画，瞬间盖/掀割裂），
+          由 DialogDim 在各弹窗调用处同步做宿主遮罩渐变 -->
     <style name="ThemeOverlay.MusicPlayer.AlertDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="colorPrimary">@color/neteas_red</item>
         <item name="android:colorPrimary">@color/neteas_red</item>
@@ -66,15 +86,15 @@
     </style>
 
     <!-- 弹窗淡入淡出（纯 alpha，与 DialogDim 遮罩同参同步：进 200ms 减速/出 160ms 加速；
-         消除退出时背景跳变闪烁，也不旧闪旧缩放动画的全屏帧） -->
+          消除退出时背景跳变闪烁，也不旧闪旧缩放动画的全屏帧） -->
     <style name="MusicPlayer.DialogFade" parent="@android:style/Animation.Dialog">
         <item name="android:windowEnterAnimation">@anim/dialog_fade_in</item>
         <item name="android:windowExitAnimation">@anim/dialog_fade_out</item>
     </style>
 
     <!-- PopupMenu Widget 样式：半透明悬浮背景（popup_menu_bg：90% 不透明+透视，
-     日白/夜深自动切换；与页面背景接近但有层次，非纯实底）；
-         parent Widget.AppCompat.PopupMenu（appcompat 渲染链，图标菜单支持） -->
+       日白/夜深自动切换；与页面背景接近但有层次，非纯实底）；
+           parent Widget.AppCompat.PopupMenu（appcompat 渲染链，图标菜单支持） -->
     <style name="Widget.MusicPlayer.PopupMenu" parent="Widget.AppCompat.PopupMenu">
         <item name="android:popupBackground">@drawable/popup_menu_bg</item>
     </style>

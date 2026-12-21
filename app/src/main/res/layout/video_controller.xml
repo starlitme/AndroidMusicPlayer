@@ -21,12 +21,14 @@
           android:layout_height="0dp"
           android:background="@color/exo_black_opacity_60"/>
 
+    <!-- 底部按钮栏：无独立背景（官方 exo_bottom_bar_background 已去除）——
+         控制条弹出时整屏 60% 蒙版已统一压暗，底栏再叠自背景会明显
+         比画面其余部分黑一截，观感割裂 -->
     <FrameLayout android:id="@id/exo_bottom_bar"
                  android:layout_width="match_parent"
                  android:layout_height="@dimen/exo_styled_bottom_bar_height"
                  android:layout_marginTop="@dimen/exo_styled_bottom_bar_margin_top"
                  android:layout_gravity="bottom"
-                 android:background="@color/exo_bottom_bar_background"
                  android:layoutDirection="ltr">
 
         <LinearLayout android:id="@id/exo_time"

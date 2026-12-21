@@ -10,8 +10,8 @@
     <color name="neteas_red">#FFEC4141</color>
     <!-- 底栏与卡片背景（日间为白） -->
     <color name="black">#FFFFFFFF</color>
-    <!-- 页面背景（日间为白） -->
-    <color name="black_light">#FFF7F7F7</color>
+    <!-- 页面背景（日间浅灰 F0F0F0：比旧 F7F7F7 稍暗一档，与歌手页/组内页/歌单详情页同底色；夜间深色见 values-night） -->
+    <color name="black_light">#FFF0F0F0</color>
     <!-- 主文字（日间深灰） -->
     <color name="white">#FF333333</color>
     <color name="pink">#33FFC0CB</color>
@@ -36,13 +36,24 @@
     <color name="dialog_stroke">#26000000</color>
     <!-- PopupMenu 菜单文字（半透明底上需明确对比：日间深灰/夜间浅灰白） -->
     <color name="menu_text">#FF333333</color>
-    <!-- 组内页歌曲列表卡片底色（日间纯白浮在取色背景上；夜间深色见 values-night，
-         比页面底亮一档有悬浮层次） -->
-    <color name="group_card_bg">#FFFFFFFF</color>
+    <!-- 组内页歌曲列表卡片底色（日间与页面同底 F0F0F0——与歌手页一致，卡片浮层改纯平；夜间深色见 values-night，比页面底亮一档有悬浮层次） -->
+    <color name="group_card_bg">#FFF0F0F0</color>
     <!-- 底部导航 Tab 选中胶囊底色（比栏底 95% 白深一档的淡灰；夜间淡白见 values-night） -->
     <color name="nav_tab_pill_sel">#1A000000</color>
-    <!-- 卡片多选选中行底色（品牌红 EC4141 ~8% 叠白底等效色） -->
-    <color name="group_card_bg_sel">#FFFBF0F0</color>
+    <!-- 卡片多选选中行底色（品牌红 EC4141 ~8% 叠新卡片底 F0F0F0 的等效色；
+          随卡片底由白改灰同步重算，保持同相对浓度可辨） -->
+    <color name="group_card_bg_sel">#FFF0E2E2</color>
+    <!-- 液态玻璃浮层底色（日间 50% 白磨砂、深色主题下见 values-night）；
+         开关见设置页「液态玻璃」，MainActivity 应用到迷你栏/TAB 栏胶囊 -->
+    <color name="glass_capsule_bg">#80FFFFFF</color>
+    <color name="glass_capsule_stroke">#4DFFFFFF</color>
+    <!-- 液态玻璃真效果层（API33+ GlassOverlayView）：玻璃体几乎不加白 tint
+         （荣耀音乐 = 纯背景透出，更透明）：日间仅 8% 白，夜间见 values-night -->
+    <color name="glass_overlay_tint">#0AFFFFFF</color>
+    <!-- 液态玻璃描边（亮色模式 = 白亮边 + 外圈柔光晕，模拟荣耀音乐的玻璃亮边；
+         白边在浅底上靠亮度差形成轮廓。夜间用淡白描边见 values-night） -->
+    <color name="glass_overlay_stroke">#B3FFFFFF</color>
+    <color name="glass_overlay_highlight">#80FFFFFF</color>
     <!-- 视频页黑底浮层文字（标题/返回键/手势提示）：页面底恒纯黑不随
           主题，文字必须恒浅色——不能用 @color/white（日间解析为深灰，
           浅色模式下黑底上不可见）。取播放面板正文同色 -->

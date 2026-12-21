@@ -18,6 +18,7 @@
             android:id="@+id/pl_header_tint"/>
 
     <LinearLayout
+            android:id="@+id/pldetail_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
@@ -142,7 +143,7 @@
                 android:background="@color/divider"
                 android:id="@+id/pldetail_title_divider"/>
 
-        <!-- 满屏延伸：clipToPadding=false + 底 padding 76dp（= 贴底迷你栏 16+60），
+        <!-- 满屏延伸：clipToPadding=false + 底 padding 68dp（= 贴底迷你栏 16+52），
              静止时列表铺到屏幕底，滚到底时末行完整露出在悬浮迷你栏之上 -->
         <androidx.recyclerview.widget.RecyclerView
                 android:layout_width="match_parent"
@@ -150,7 +151,7 @@
                 android:layout_weight="1"
                 android:overScrollMode="never"
                 android:clipToPadding="false"
-                android:paddingBottom="76dp"
+                android:paddingBottom="68dp"
                 android:id="@+id/pldetail_rv"/>
     </LinearLayout>
 
@@ -234,6 +235,13 @@
                 android:layout_height="1dp"
                 android:background="@color/divider"/>
     </LinearLayout>
+
+    <!-- 液态玻璃真效果覆盖层（API33+）：抓内容层背景→模糊→折射→描边，画在迷你栏胶囊处 -->
+    <com.starlitme.musicplayer.GlassOverlayView
+            android:id="@+id/pldetail_glass_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone"/>
 
     <!-- 悬浮迷你播放栏（胶囊 overlay，贴底 16dp——与组内页同款，无底部导航） -->
     <include

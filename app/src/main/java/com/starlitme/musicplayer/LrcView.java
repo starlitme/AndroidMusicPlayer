@@ -121,7 +121,10 @@ public class LrcView extends View {
         paintNormal.setColor(0xFFFFFFFF);
         paintNormal.setAlpha(ALPHA_NORMAL);
         paintNormal.setTextSize(dp(16));
-        paintHl.setColor(0xFFFFFFFF);
+        // 当前行柔白（#FFE0E0E0）：比普通行（白 60% alpha≈#AAAA 观感）
+        // 明显亮一档、层次拉开——B4B4B4 与普通行过近分不清；
+        // 与播放页按钮灰属同一灰阶家族（E0 为高亮、B4 为按钮）
+        paintHl.setColor(0xFFE0E0E0);
         paintHl.setTextSize(dp(18));
         paintHl.setFakeBoldText(true);
     }
@@ -489,7 +492,7 @@ public class LrcView extends View {
         if (w <= 0) {
             return;
         }
-        float spacing = dp(16);
+        float spacing = dp(24);
         float y = 0;
         for (Line l : lines) {
             l.layout = build(l.text, paintNormal, w);
@@ -552,15 +555,20 @@ public class LrcView extends View {
             }
             StaticLayout sl = (i == current) ? l.layoutHl : l.layout;
             float tx = (contentW - sl.getWidth()) / 2f;
+            // 上下边缘渐隐：行接近内容区顶/底时线性淡出（48dp 行程到 0）——
+            // 与居中淡化叠加，保证边缘处完全消隐，无硬切割感
+            float edge = edgeFadeMul(screenCy);
             if (i == current) {
+                paintHl.setAlpha(Math.round(0xFF * edge));
                 canvas.save();
                 canvas.translate(tx, l.top + (l.height - sl.getHeight()) / 2f);
                 sl.draw(canvas);
                 canvas.restore();
+                paintHl.setAlpha(0xFF);
             } else {
                 // 离中心越远越淡
                 float d = Math.abs(screenCy - cy) / (getHeight() * 0.6f);
-                int alpha = (int) (ALPHA_NORMAL * Math.max(0f, 1f - d));
+                int alpha = Math.round(ALPHA_NORMAL * Math.max(0f, 1f - d) * edge);
                 paintNormal.setAlpha(alpha);
                 canvas.save();
                 canvas.translate(tx, l.top + (l.height - sl.getHeight()) / 2f);
@@ -572,6 +580,21 @@ public class LrcView extends View {
         canvas.restore();
         drawOverlay(canvas);
         canvas.restore(); // 释放裁剪 save（含 overlay 全部绘制都受 clip 保护）
+    }
+
+    /** 行中心在内容区的边缘渐隐乘数（0~1）：距顶/底 48dp 内线性到 0 */
+    private float edgeFadeMul(float screenCy) {
+        float top = getPaddingTop();
+        float bot = getHeight() - getPaddingBottom();
+        float fade = dp(48f);
+        float m = 1f;
+        if (screenCy < top + fade) {
+            m *= Math.max(0f, (screenCy - top) / fade);
+        }
+        if (screenCy > bot - fade) {
+            m *= Math.max(0f, (bot - screenCy) / fade);
+        }
+        return Math.min(1f, m);
     }
 
     /** 浏览态覆盖层：中央指示线 + ▶从这行播放 + 底部▾回到当前行胶囊（仅同步歌词且非空） */

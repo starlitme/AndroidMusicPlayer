@@ -121,7 +121,9 @@ public class VideoPlayerActivity extends AppCompatActivity {
     private static final String HTTP_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
-    /** 在线流缓存上限（HLS/HTTP 分段落盘，LRU 淘汰；拉回看不重拉、二开秒开） */
+    /** 在线流缓存上限（HLS/HTTP 分段落盘，LRU 淘汰；拉回看不重拉）。
+     *  生命周期策略：会话级——正常退出视频页即清空（onDestroy，见
+     *  clearStreamCache），跨会话不驻留；上限只在单次会话内起约束作用 */
     private static final long CACHE_MAX_BYTES = 512L * 1024 * 1024;
 
     /** 流缓存单例（App 进程级，Activity 重建不重建缓存；同一目录只允许
@@ -139,6 +141,49 @@ public class VideoPlayerActivity extends AppCompatActivity {
                     new StandaloneDatabaseProvider(app));
         }
         return cache;
+    }
+
+    /** 在线流缓存目录（与 getCache 同一算法：重建也落在同一路径） */
+    private static File cacheDir(android.content.Context ctx) {
+        android.content.Context app = ctx.getApplicationContext();
+        File base = app.getExternalFilesDir(null);
+        return new File(base != null ? base : app.getFilesDir(), "video_cache");
+    }
+
+    /** 正常退出视频页时清在线流缓存：目录可逼近 512MB 上限，及时归还
+     *  空间（存储敏感自用机型的诉求）。代价：跨会话“二开秒开”失效
+     * （会话内拉回看不重拉不受影响——缓存在播放期间照常工作）。
+     *  同步删：外部独占 task 路径随后即杀进程，后台线程会被中断留残片；
+     *  目录内容是少量大 span 文件，删除是纯元数据操作耗时极短。
+     *  cache 为 null（本次全是本地视频）也照删目录——清的是历史会话
+     *  可能残留的旧缓存（ROM 杀进程没走 onDestroy 的兜底） */
+    private static void clearStreamCache(android.content.Context ctx) {
+        if (cache != null) {
+            try {
+                cache.release();
+            } catch (Throwable ignored) {
+            }
+            cache = null;
+        }
+        try {
+            deleteRecursively(cacheDir(ctx));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 递归删目录（缓存目录专用：仅本 app 创建的 cache 文件） */
+    private static void deleteRecursively(File f) {
+        if (f == null || !f.exists()) {
+            return;
+        }
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                deleteRecursively(c);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private PlayerView playerView;
@@ -1763,7 +1808,8 @@ public class VideoPlayerActivity extends AppCompatActivity {
         hideTip();
     }
 
-    /** 左半区上下滑：屏幕亮度（半屏行程=全量程；惰性读系统当前值起步） */
+    /** 左半区上下滑：屏幕亮度（3/4 屏行程=全量程；惰性读系统当前值起步）
+     *  原 1/2 屏行程太快（手指稍滑就拉满），改为 3/4 屏——行程充裕手感细 */
     private void adjustBrightness(float dy, float viewH) {
         if (brightValue < 0) {
             try {
@@ -1774,7 +1820,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
                 brightValue = 0.5f;
             }
         }
-        brightValue += -(dy / (viewH / 2f));
+        brightValue += -(dy / (viewH * 0.75f));
         brightValue = Math.max(0.02f, Math.min(1f, brightValue));
         try {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -1785,8 +1831,10 @@ public class VideoPlayerActivity extends AppCompatActivity {
         showTip("亮度 " + Math.round(brightValue * 100) + "%", false);
     }
 
-    /** 右半区上下滑：媒体音量——手感优化：float 跟随值每帧连续更新（tip 顺滑），
-     *  仅整步变化时才写系统（setStreamVolume 系统调用不便宜，每帧写是卡顿根源）；
+    /** 右半区上下滑：媒体音量——3/4 屏行程=全量程（一格 = 3/4 屏高/最大格数，
+     *  即系统音量的一格；本机 160 档≈0.6% 粒度）。float 跟随值连续累积（防小位移
+     *  丢格），仅整步变化时才写系统（setStreamVolume 系统调用不便宜，每帧写是
+     *  卡顿根源）；tip 跟手指连续位置（步进与系统粒度一致，无“变而不响”错位）；
      *  抬手（ACTION_UP）一次性读回校准 */
     private void adjustVolume(float dy, float viewH) {
         if (audioManager == null || volumeMax <= 0) {
@@ -1801,7 +1849,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
                 volSet = 0;
             }
         }
-        volRaw += -(dy / (viewH / 2f)) * volumeMax;
+        volRaw += -(dy / (viewH * 0.75f)) * volumeMax;
         volRaw = Math.max(0, Math.min(volumeMax, volRaw));
         // 仅整步变化落系统（一帧内多次小位移只写一次）
         int target = Math.round(volRaw);
@@ -1812,7 +1860,8 @@ public class VideoPlayerActivity extends AppCompatActivity {
             } catch (Throwable ignored) {
             }
         }
-        // tip 跟 float 值（连续百分比，无步进跳变感）
+        // tip 跟手指连续位置（float 值，0.6% 步进——160 档系统下与整格几乎无差，
+        //  显示平滑；系统格在跨格瞬间跟上，不存在“变而不响”的明显错位）
         showTip("音量 " + Math.round(volRaw * 100f / volumeMax) + "%", false);
     }
 
@@ -2561,11 +2610,11 @@ public class VideoPlayerActivity extends AppCompatActivity {
     }
 
     /** 顶栏位置（对齐音乐播放页 applyBackButtonInset 同口径）：
-     *  竖屏：透明背景，顶距 = 状态栏高度+12dp（音乐播放页返回键的绝对屏幕位置；
+     *  竖屏：顶距 = 状态栏高度+12dp（音乐播放页返回键的绝对屏幕位置；
      *   本页沉浸式隐藏状态栏后同值即同视觉位）；返回键 24dp/距左 20dp（XML）
-     *  横屏：半透明黑背景、顶距 0（全屏观看常规叠加条） */
+     *  横屏：顶距 0。横竖均无独立背景：控制条显隐带整屏蒙版，顶栏
+     *  再叠自背景会一条黑横在画面上（旧横屏 60% 黑已按要求去除） */
     private void applyTopBarInsets() {
-        boolean land = isLandscapeNow();
         int sbh = 0;
         int rid = getResources().getIdentifier("status_bar_height", "dimen", "android");
         if (rid > 0) {
@@ -2574,9 +2623,9 @@ public class VideoPlayerActivity extends AppCompatActivity {
         float density = getResources().getDisplayMetrics().density;
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) topBar.getLayoutParams();
-        lp.topMargin = land ? 0 : sbh + (int) (12 * density);
+        lp.topMargin = isLandscapeNow() ? 0 : sbh + (int) (12 * density);
         topBar.setLayoutParams(lp);
-        topBar.setBackgroundColor(land ? 0x99000000 : 0x00000000);
+        topBar.setBackgroundColor(0x00000000);
     }
 
     private boolean isLandscapeNow() {
@@ -2769,6 +2818,9 @@ public class VideoPlayerActivity extends AppCompatActivity {
         // 立即杀进程不等 apply 异步刷盘（否则档案可能残留、下次点通知
         // 复活已结束的播放）
         if (isFinishing()) {
+            // 正常退出（用户主动关页：back/X 掉走 finish）：清在线流缓存
+            // （目录可占 500MB+，自用机型空间优先；详见 clearStreamCache）
+            clearStreamCache(this);
             try {
                 getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE).edit()
                         .remove(R_URIS).remove(R_TITLES).remove(R_INDEX)

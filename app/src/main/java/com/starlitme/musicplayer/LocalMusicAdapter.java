@@ -131,12 +131,12 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
                     int cmp;
                     switch (sortField) {
                         case SORT_TITLE:
-                            cmp = COLLATOR.compare(nullSafe(x.getSong()), nullSafe(y.getSong()));
+                            cmp = PinyinSortUtil.compare(nullSafe(x.getSong()), nullSafe(y.getSong()), COLLATOR);
                             break;
                         case SORT_ARTIST:
-                            cmp = COLLATOR.compare(nullSafe(x.getSinger()), nullSafe(y.getSinger()));
+                            cmp = PinyinSortUtil.compare(nullSafe(x.getSinger()), nullSafe(y.getSinger()), COLLATOR);
                             if (cmp == 0) {
-                                cmp = COLLATOR.compare(nullSafe(x.getSong()), nullSafe(y.getSong()));
+                                cmp = PinyinSortUtil.compare(nullSafe(x.getSong()), nullSafe(y.getSong()), COLLATOR);
                             }
                             break;
                         case SORT_DATE:
@@ -144,7 +144,7 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
                             // 时间默认大值在前（新添加优先）由 dir 控制：升序=从旧到新
                             cmp = Long.compare(x.getDateAddedSec(), y.getDateAddedSec());
                             if (cmp == 0) {
-                                cmp = COLLATOR.compare(nullSafe(x.getSong()), nullSafe(y.getSong()));
+                                cmp = PinyinSortUtil.compare(nullSafe(x.getSong()), nullSafe(y.getSong()), COLLATOR);
                             }
                             break;
                     }

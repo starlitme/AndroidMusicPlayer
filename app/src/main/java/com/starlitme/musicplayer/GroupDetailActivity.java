@@ -55,6 +55,8 @@ public class GroupDetailActivity extends AppCompatActivity
      *  headerTintView=顶部 189dp 取色渐变覆盖层（标题栏+头部区），
      *  root 本身是纯卡片色 */
     private View rootLayout, titleBar, titleDivider, headerTintView;
+    /** 液态玻璃真效果覆盖层（API33+：抓内容层背景→模糊→折射→描边） */
+    private GlassOverlayView glassOverlay;
     /** 组头部 adapter（ConcatAdapter 首段：大封面+组名+计数） */
     private GroupHeaderAdapter headerAdapter;
     /** 播放全部行 adapter（ConcatAdapter 第二段：挪进歌曲列表卡片首行） */
@@ -223,6 +225,35 @@ public class GroupDetailActivity extends AppCompatActivity
         applyCoverTheme(null);
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
         initMiniBar();
+        initGlassOverlay();
+    }
+
+    /** 液态玻璃覆盖层：绑定组内内容层与迷你栏胶囊 */
+    private void initGlassOverlay() {
+        glassOverlay = findViewById(R.id.group_detail_glass_overlay);
+        if (glassOverlay == null) {
+            return;
+        }
+        glassOverlay.bind(findViewById(R.id.group_detail_content), findViewById(R.id.mini_bar));
+    }
+
+    /** 液态玻璃开关（与主页同款）：API33+ 真玻璃覆盖层；低版本退回 tint 玻璃底 */
+    private void applyLiquidGlass() {
+        boolean prefOn = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_LIQUID_GLASS, false);
+        boolean nativeGlass = prefOn && android.os.Build.VERSION.SDK_INT >= 33 && glassOverlay != null;
+        View capsule = findViewById(R.id.mini_bar);
+        if (capsule != null) {
+            capsule.setBackgroundResource(nativeGlass
+                    ? R.drawable.floating_mini_bar_glass_outline
+                    : (prefOn ? R.drawable.floating_mini_bar_glass_bg
+                            : R.drawable.floating_mini_bar_bg));
+        }
+        if (glassOverlay != null) {
+            glassOverlay.setBackdropColor(getColor(R.color.group_card_bg));
+            glassOverlay.setGlassEnabled(nativeGlass);
+            glassOverlay.setVisibility(nativeGlass ? View.VISIBLE : View.GONE);
+        }
     }
 
     /** 迷你播放栏（与主页同款共享布局）：绑定按钮/手势/跑马灯/旋转 */
@@ -975,6 +1006,8 @@ public class GroupDetailActivity extends AppCompatActivity
     @Override
     protected void onResume() {
         super.onResume();
+        // 液态玻璃开关（从设置页返回即时生效）
+        applyLiquidGlass();
         // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
         if (bound && musicService != null && !musicService.isServiceAlive()) {
             rebindMusicService();

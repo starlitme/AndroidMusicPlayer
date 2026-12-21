@@ -35,4 +35,12 @@
     <color name="group_card_bg_sel">#FF332626</color>
     <!-- 底部导航 Tab 选中胶囊底色（比栏底 95% 深灰浅一档的淡白） -->
     <color name="nav_tab_pill_sel">#1AFFFFFF</color>
+    <!-- 液态玻璃浮层底色（夜间 20% 白磨砂——深底上轻微透亮，不抢内容） -->
+    <color name="glass_capsule_bg">#33FFFFFF</color>
+    <color name="glass_capsule_stroke">#26FFFFFF</color>
+    <!-- 液态玻璃真效果层（API33+）：夜间几乎不加白 tint（更透明，贴近荣耀音乐观感） -->
+    <color name="glass_overlay_tint">#05FFFFFF</color>
+    <!-- 液态玻璃描边（夜间白描边：深底上轮廓清晰） -->
+    <color name="glass_overlay_stroke">#26FFFFFF</color>
+    <color name="glass_overlay_highlight">#40FFFFFF</color>
 </resources>

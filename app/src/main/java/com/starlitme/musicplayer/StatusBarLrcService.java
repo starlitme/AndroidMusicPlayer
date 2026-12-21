@@ -30,7 +30,7 @@ import android.widget.TextView;
  *   悬浮条本身不响应任何触摸（早期支持拖动调位，误碰会改配置且系统层
  *   悬浮窗还会挡状态栏下拉，已按用户要求移除，收口到设置页统一管理）；
  * - 超长句跑马灯：文本超宽才滚动（短句居中静止），超宽句锤定行首向左滚动，换句重滚；
- * - 粗体 + 透明背景 + 文字阴影；设置页「配置」展开时进入预览模式：显示半透明
+ * - 粗体 + 透明背景（无阴影）；设置页「配置」展开时进入预览模式：显示半透明
  *   胶囊底，未播放时再挂占位歌词提供位置参考（播放中用真实当前句）；
  * - 无权限（SYSTEM_ALERT_WINDOW）时设置页不会启动本服务。
  *
@@ -50,7 +50,7 @@ public class StatusBarLrcService extends Service {
     public static final int DEFAULT_MARGIN_X_DP = 16;
     public static final float DEFAULT_WIDTH = 0.8f;
     public static final int DEFAULT_FONT_SP = 13; // 默认 13sp（滑杆 1sp 步进，10~22）
-    public static final int DEFAULT_COLOR = 0xFFFFFFFF;
+    public static final int DEFAULT_COLOR = 0xFFE0E0E0; // 柔白（调色板降亮后的默认）
     /** 背景胶囊常驻开关（开=悬浮条始终带半透明胶囊底；关=仅设置页配置
      *  展开的预览态显示，便于定位）；白背景/花色壁纸下文字可读性增强 */
     public static final String KEY_SB_LRC_PILL = "sb_lrc_pill";
@@ -150,8 +150,8 @@ public class StatusBarLrcService extends Service {
         lrcText.setMarqueeRepeatLimit(-1); // 无限循环
         lrcText.setSelected(true);
         lrcText.setTypeface(Typeface.DEFAULT_BOLD); // 粗体：小字号下确定可见的加粗
-        // 透明背景：靠文字阴影保证任何壁纸/内容之上可读
-        lrcText.setShadowLayer(3f, 0f, 1f, 0x99000000);
+        // 无阴影（按用户要求移除）：亮背景/花色壁纸看不清时用设置页「背景胶囊」
+        // 开关解决（常驻半透明底），文字本身不做描边
         lrcText.setPadding((int) dp(10), (int) dp(2), (int) dp(10), (int) dp(2));
         // 挂窗即应用已保存的字号/颜色（否则先按 TextView 默认 14sp 显示，
         // 首次改设置时会肉眼可见地跳变），并按预览状态初始化胶囊底
@@ -218,13 +218,31 @@ public class StatusBarLrcService extends Service {
     }
 
     /** 应用保存的字号/颜色（挂窗时与调节时共用，杜绝先默认后跳变）。
-     *  可读性靠单向阴影；亮背景/花色壁纸看不清时用设置页「背景胶囊」
-     *  开关解决（常驻半透明底），文字本身不做描边 */
+     *  可读性靠背景胶囊（可选）；文字本身无阴影无描边 */
     private void applyTextStyle() {
         SharedPreferences p = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
         lrcText.setTextSize(p.getInt(KEY_SB_LRC_FONT, DEFAULT_FONT_SP));
-        lrcText.setTextColor(p.getInt(KEY_SB_LRC_COLOR, DEFAULT_COLOR));
+        lrcText.setTextColor(migrateColor(p.getInt(KEY_SB_LRC_COLOR, DEFAULT_COLOR)));
         scheduleGravityCheck(); // 字号变化会改变文本宽度，重测是否超宽
+    }
+
+    /** 旧调色板（高亮版）历史存量值 → 新柔化版等价色（读取时映射，不回写
+     *  SP；重新选色后自然失效）。金黄 D3A03B 两版相同不映射 */
+    private static int migrateColor(int c) {
+        switch (c) {
+            case 0xFFFFFFFF:
+                return 0xFFE0E0E0; // 旧纯白→柔白
+            case 0xFFFF3A3A:
+                return 0xFFE8857F; // 旧亮红→柔红
+            case 0xFF00D0FF:
+                return 0xFF64B5D6; // 旧亮青→柔青
+            case 0xFF3AE06B:
+                return 0xFF7BC496; // 旧亮绿→柔绿
+            case 0xFFFFC13A:
+                return 0xFF9575CD; // 旧亮黄→紫（该色位改紫）
+            default:
+                return c;
+        }
     }
 
     /** 布局完成后重测“超宽句锤定 + 跑马灯”的重力规则：
