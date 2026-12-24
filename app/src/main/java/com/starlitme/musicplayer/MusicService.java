@@ -94,6 +94,9 @@ public class MusicService extends MediaSessionService {
     public static final String ACTION_RESCAN = "com.starlitme.musicplayer.action.RESCAN";
     /** 视频播放页起播请求：仅暂停正在播的音乐（已暂停/未播不动作，绝不误启动） */
     public static final String ACTION_VIDEO_PAUSE = "com.starlitme.musicplayer.action.VIDEO_PAUSE";
+
+    /** 桌面小部件：添加/系统重渲染时请求 Service 全量推一次状态 */
+    public static final String ACTION_WIDGET_SYNC = "com.starlitme.musicplayer.action.WIDGET_SYNC";
     /** 冷启动恢复失败退出时收尾残留视频会话（视频页 releaseStaleVideoSession 发） */
     public static final String ACTION_VIDEO_RELEASE = "com.starlitme.musicplayer.action.VIDEO_RELEASE";
     /** 视频通知本体点击标记（contentIntent 专属）：视频页据此识别“通知
@@ -520,6 +523,18 @@ public class MusicService extends MediaSessionService {
                             "该文件无法播放", Toast.LENGTH_SHORT).show();
                     onPlayFailed();
                 }
+            }
+
+            @Override
+            public void onMediaItemTransition(MediaItem mediaItem, int reason) {
+                // 桌面小部件：切歌即推（150ms 抖动合并，与通知刷新同事件源）
+                MusicWidgetProvider.pushFrom(MusicService.this);
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                // 桌面小部件：播/停即推（覆盖页面/通知/媒体面板所有触发路径）
+                MusicWidgetProvider.pushFrom(MusicService.this);
             }
 
             @Override
@@ -980,6 +995,16 @@ public class MusicService extends MediaSessionService {
         // 其余为页面/通知 PendingIntent 发回的自定义动作（原路径不变）
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
+            // 冷启动自愈：从桌面小部件/通知直发的播控动作（服务可能刚被拉起、
+            // 页面从未绑定过 ensureMusicLoaded）先装载曲库+恢复上次曲目（幂等，
+            // 页面常驻期零开销）——否则列表空/无选中，playPause 只弹"请选择
+            // 想要播放的音乐"——"App 未运行点小部件播放键没反应"的根源
+            if (ACTION_PLAY_PAUSE.equals(action) || ACTION_NEXT.equals(action)
+                    || ACTION_PREVIOUS.equals(action) || ACTION_WIDGET_SYNC.equals(action)
+                    || ACTION_CYCLE_PLAY_MODE.equals(action)
+                    || ACTION_TOGGLE_LIKE.equals(action)) {
+                ensureMusicLoaded();
+            }
             if (ACTION_PLAY_PAUSE.equals(action)) {
                 playPause();
             } else if (ACTION_NEXT.equals(action)) {
@@ -1006,6 +1031,10 @@ public class MusicService extends MediaSessionService {
                 // 冷启动恢复失败退出（点在残留通知上）：收尾视频会话，
                 // 摘前台位撤 101；被让位过的音乐通知同步归还
                 closeVideoSession();
+            } else if (ACTION_WIDGET_SYNC.equals(action)) {
+                // 桌面小部件添加/重渲染：全量推当前状态（无歌时即空态，
+                // 小部件首推由本分支兜底，widget 侧不再自行渲染状态）
+                MusicWidgetProvider.pushFrom(this);
             } else if (ACTION_RESCAN.equals(action)) {
                 int minSec = intent.getIntExtra(EXTRA_MIN_DURATION_SEC, -1);
                 if (minSec >= 0) {
@@ -2118,6 +2147,8 @@ public class MusicService extends MediaSessionService {
         }
         refreshMediaButtonPreferences();
         updateNotification();
+        // 桌面小部件：模式图标随切换刷新（通知同源同触发点）
+        MusicWidgetProvider.pushFrom(this);
     }
 
     /** 切换当前曲的喜欢态（通知栏/媒体控制面板红心；与播放页 toggleLike 同逻辑）：
@@ -2144,18 +2175,22 @@ public class MusicService extends MediaSessionService {
         notifyTrackChanged(); // 页面红心同步（播放页 updateTrackInfo→updateLikeIcon）
         refreshMediaButtonPreferences(); // HyperOS 媒体面板红心图标随收藏态
         updateNotification();
+        // 桌面小部件：红心实/空随收藏态刷新（通知同源同触发点）
+        MusicWidgetProvider.pushFrom(this);
     }
 
-    /** 当前曲是否已在「我喜欢的音乐」（通知栏红心实/空判定） */
-    private boolean isCurrentLiked() {
+    /** 当前曲是否已在「我喜欢的音乐」（通知栏/桌面小部件红心实/空判定）。
+     *  public：MusicWidgetProvider 推送时直读 */
+    public boolean isCurrentLiked() {
         LocalMusicBean bean = getCurrentTrack();
         return bean != null && bean.getStableKey() != null
                 && PlaylistStore.containsEntry(this, PlaylistStore.FAVORITE_ID,
                         bean.getStableKey());
     }
 
-    /** 通知栏播放方式按钮图标（与播放页 applyModeIcon 同图标集） */
-    private int modeIconRes() {
+    /** 播放方式按钮图标（与播放页 applyModeIcon 同图标集）。
+     *  public：通知栏与桌面小部件共用 */
+    public int modeIconRes() {
         switch (playMode) {
             case MODE_LOOP:
                 return R.drawable.ic_wyy_loop;
@@ -2214,8 +2249,9 @@ public class MusicService extends MediaSessionService {
      *  ExoPlayer 的 isPlaying() 仅在 READY 且实际出声时为 true——首次
      *  setMediaItem 后的 BUFFERING 期间为 false；旧 MediaPlayer.start()
      *  后立即 true。若 UI 回调/歌词节拍/通知图标用它判断，切歌首屏会
-     *  误判为“暂停”（按钮不变、黑胶不转、状态栏歌词不推的根因） */
-    private boolean isUiPlaying() {
+     *  误判为“暂停”（按钮不变、黑胶不转、状态栏歌词不推的根因）。
+     *  可见性 public：页面/通知/桌面小部件同源共用 */
+    public boolean isUiPlaying() {
         if (player == null) {
             return false;
         }
@@ -2343,6 +2379,8 @@ public class MusicService extends MediaSessionService {
                         for (OnStateChangedListener l : uiListeners) {
                             l.onCoverLoaded(result);
                         }
+                        // 桌面小部件：封面晚文本几秒到，补推一次（通知大图同款补发逻辑）
+                        MusicWidgetProvider.pushFrom(MusicService.this);
                         if (inForeground) {
                             updateNotification(); // 补发带图大图标通知
                         }
@@ -2595,6 +2633,8 @@ public class MusicService extends MediaSessionService {
         AudioFxManager.get(this).detach(AudioFxManager.ROLE_MUSIC);
         coverExecutor.shutdown();
         currentCover = null;
+        // 桌面小部件：服务死亡即推空态（占位引导，点击重新进 App 拉起）
+        MusicWidgetProvider.pushEmpty(this);
         super.onDestroy();
     }
 

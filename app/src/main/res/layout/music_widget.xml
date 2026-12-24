@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小部件（满宽自适应，网易云/QQ音乐小部件同款构图；4/5/6 列桌面均
+     铺满整行，高度固定两行，宽度变化由 weight 均分吸收）：
+     上区【封面 70dp（右下角锚定原位，缩小 1/5 后仍贴齐原 88dp 外缘右下）
+     | 歌名/歌手右列（位置不动）】；
+     按钮行紧贴内容下方（多余空隙沉底），五键等宽铺满整行，图标整体缩 1/4、
+     播放/暂停键仍明显放大居中（34dp vs 两侧 22/26dp）。
+     文本/图标由 Service 推送时覆写。 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:background="@drawable/music_widget_bg">
+
+    <!-- 上区：高度锁 88dp（缩封面前的高度），保证按钮行等下方元素位置不动。
+         封面 70dp 沉底 + marginLeft 18dp：18+70 = 88，右缘与原 88dp 封面
+         完全重合 → 右下角锚定原位；文字列起点（封面右缘 + 14dp）也随之不动 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+        <ImageView
+                android:layout_width="70dp"
+                android:layout_height="70dp"
+                android:layout_marginLeft="18dp"
+                android:layout_gravity="bottom"
+                android:scaleType="fitCenter"
+                android:id="@+id/widget_cover"
+                android:src="@drawable/wyy_cover_blank"/>
+
+        <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="14dp"
+                android:orientation="vertical">
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/white"
+                    android:id="@+id/widget_title"
+                    android:text="正在加载…"/>
+
+            <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:textSize="12sp"
+                    android:layout_marginTop="3dp"
+                    android:textColor="@color/grey_light"
+                    android:id="@+id/widget_singer"
+                    android:text=""/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 按钮行：五键等宽铺满（weight=1 整格可点），图标整体缩 1/4 后仍
+         居中在原格子中心（位置不变），仅 padding 加大。播放/暂停 34dp
+         （原 46）、上一首/下一首 26dp（原 34）、模式/喜欢 22dp（原 30）。
+         播放模式/喜欢图标随状态由 Service 推送切换 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+        <ImageView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:paddingTop="18dp"
+                android:paddingBottom="18dp"
+                android:src="@drawable/ic_wyy_order"
+                android:tint="@color/back_icon"
+                android:id="@+id/widget_mode"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingLeft="11dp"
+                android:paddingRight="11dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="16dp"
+                android:src="@drawable/ic_wyy_prev"
+                android:tint="@color/back_icon"
+                android:id="@+id/widget_prev"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:src="@drawable/ic_wyy_play"
+                android:tint="@color/neteas_red"
+                android:id="@+id/widget_toggle"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingLeft="11dp"
+                android:paddingRight="11dp"
+                android:paddingTop="16dp"
+                android:paddingBottom="16dp"
+                android:src="@drawable/ic_wyy_next"
+                android:tint="@color/back_icon"
+                android:id="@+id/widget_next"
+                android:contentDescription="@null"/>
+
+        <ImageView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:paddingTop="18dp"
+                android:paddingBottom="18dp"
+                android:src="@drawable/ic_wyy_like"
+                android:tint="@color/back_icon"
+                android:id="@+id/widget_like"
+                android:contentDescription="@null"/>
+    </LinearLayout>
+
+    <!-- 多余空隙沉底：按钮行紧贴内容上移后，启动器多给的高度落到卡片底部
+         （RemoteViews 允许类型里没有裸 View，用空 LinearLayout 当配重） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"/>
+</LinearLayout>

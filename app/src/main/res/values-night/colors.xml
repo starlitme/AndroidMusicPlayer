@@ -43,4 +43,7 @@
     <!-- 液态玻璃描边（夜间白描边：深底上轮廓清晰） -->
     <color name="glass_overlay_stroke">#26FFFFFF</color>
     <color name="glass_overlay_highlight">#40FFFFFF</color>
+    <!-- 桌面小部件卡片背景/描边（夜间 95% 深底+细白边，与页面底 #1E1E1E 同族） -->
+    <color name="music_widget_bg">#F21E1E1E</color>
+    <color name="music_widget_stroke">#26FFFFFF</color>
 </resources>

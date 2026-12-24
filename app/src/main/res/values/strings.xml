@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Music Player</string>
+    <!-- 桌面小部件空态（服务未起/无播放记录）：引导点击进 App -->
+    <string name="widget_empty_title">点击开始播放</string>
+    <string name="widget_empty_singer">尚无播放记录</string>
 </resources>

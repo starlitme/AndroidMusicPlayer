@@ -169,6 +169,22 @@
                     android:name="android.support.FILE_PROVIDER_PATHS"
                     android:resource="@xml/file_paths"/>
         </provider>
+
+        <!-- 桌面小部件（满宽自适应：大封面 + 五键，播放键放大，横向可拖铺满，
+             高度固定两行）：exported=false——APPWIDGET_UPDATE
+             为系统广播可穿透，屏蔽第三方伪造刷新；按钮/主体点击全部走
+             PendingIntent，无需对外暴露任何入口 -->
+        <receiver
+                android:name=".MusicWidgetProvider"
+                android:exported="false"
+                android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                    android:name="android.appwidget.provider"
+                    android:resource="@xml/music_widget_info"/>
+        </receiver>
     </application>
 
 </manifest>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小部件元数据（满宽自适应，4 列/5 列/6 列桌面通吃，高度固定两行）：
+     - 不声明 targetCellWidth/Height：不按「格数」硬编码，启动器拿 minWidth 按
+       自家格子的实际宽度换算列数（向上取整，超出整行则钳制回整行）→
+       4 列桌面铺满 4 格、5 列桌面铺满 5 格、6 列平板铺满 6 格
+     - minWidth 300dp：4 列桌（格 ~80dp）算出 5 列被钳回 4 = 满行；5 列桌
+       （格 ~65dp）算出 5 列 = 满行。取值故意偏大，宁可被钳满行也不留缺格；
+       minHeight 110dp（70*2-30）恒为两行
+     - resizeMode=horizontal：仅横向可拖，兜底个别启动器换算不铺满的情况，
+       用户拖一下即满；高度不开放竖拖（布局顶对齐，竖拖只是拉大底部空隙）
+     - minResizeWidth 180dp：最窄仍容得下五键；maxResizeWidth 600dp 容平板
+     - updatePeriodMillis=0：不做周期轮询，全部由 MusicService 状态变化时推送 -->
+<appwidget-provider
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:minWidth="300dp"
+        android:minHeight="110dp"
+        android:resizeMode="horizontal"
+        android:minResizeWidth="180dp"
+        android:maxResizeWidth="600dp"
+        android:updatePeriodMillis="0"
+        android:initialLayout="@layout/music_widget"
+        android:previewLayout="@layout/music_widget"
+        android:widgetCategory="home_screen"/>

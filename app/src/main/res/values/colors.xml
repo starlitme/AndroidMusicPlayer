@@ -59,4 +59,8 @@
           主题，文字必须恒浅色——不能用 @color/white（日间解析为深灰，
           浅色模式下黑底上不可见）。取播放面板正文同色 -->
     <color name="video_overlay_text">#FFF2F2F2</color>
+    <!-- 桌面小部件卡片背景/描边（日间 95% 白+细灰边，与弹窗/悬浮胶囊同语言；
+         夜间深色版见 values-night） -->
+    <color name="music_widget_bg">#F2FFFFFF</color>
+    <color name="music_widget_stroke">#26000000</color>
 </resources>

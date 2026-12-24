@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小部件背景：20dp 圆角卡片，日/夜自动切换（music_widget_bg/stroke，
+     与弹窗/悬浮胶囊同款 95% 实感语言），不透明合成保证各桌面壁纸上文字对比 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="@color/music_widget_bg"/>
+    <corners android:radius="20dp"/>
+    <stroke android:width="0.5dp" android:color="@color/music_widget_stroke"/>
+</shape>

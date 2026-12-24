@@ -193,6 +193,9 @@ public class NowPlayingActivity extends AppCompatActivity
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
             musicService = ((MusicService.LocalBinder) service).getService();
+            // 冷启动补数：从桌面小部件/通知栏直进播放页（未经 MainActivity）时
+            // 服务曲库未装载，整页会空白无数据；幂等装载+恢复上次曲目（不播）
+            musicService.ensureMusicLoaded();
             musicService.addUiListener(NowPlayingActivity.this);
             refreshAll();
         }

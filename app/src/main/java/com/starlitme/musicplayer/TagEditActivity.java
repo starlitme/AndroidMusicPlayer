@@ -40,6 +40,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * 标签编辑页（三点菜单「音乐标签」进入）：编辑单首歌曲的标签并写回音频文件本身。
@@ -141,6 +144,23 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         }
     };
 
+    /** 可编辑标签的扩展名白名单（与 jaudiotagger 3.0.1 写能力对齐）：
+     *  SupportedFileFormat 枚举里的 RA/RM/DFF 仅可识别无 Writer（写必失败），
+     *  不列入；其余（MP4/M4B/M4P 为 MP4 同系）实测均有完整文本+封面写支持。
+     *  未列扩展名（opus/ape/alac/amr 等）库无 Reader，进页保存必失败，
+     *  在 onCreate 入口即拦下 */
+    private static final Set<String> TAGGABLE_EXTS = new HashSet<>(Arrays.asList(
+            "mp3", "mp4", "m4a", "m4b", "m4p", "wma", "ogg", "oga",
+            "flac", "aif", "aiff", "aifc", "wav", "dsf"));
+
+    private static boolean isTaggableFormat(String path) {
+        int dot = path == null ? -1 : path.lastIndexOf('.');
+        if (dot < 0 || dot == path.length() - 1) {
+            return false;
+        }
+        return TAGGABLE_EXTS.contains(path.substring(dot + 1).toLowerCase());
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -150,6 +170,14 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         fileUri = getIntent().getStringExtra(EXTRA_URI);
         if (filePath == null || filePath.isEmpty()) {
             Toast.makeText(this, "缺少文件路径", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        // 入口拦截：库不支持的格式直接提示退出，免得填完表单保存才报错
+        //（未拦截前 opus/ape 等能进页面但保存必失败）
+        if (!isTaggableFormat(filePath)) {
+            Toast.makeText(this, "该格式暂不支持修改标签（支持 MP3/FLAC/M4A/OGG/WMA/AIFF/WAV）",
+                    Toast.LENGTH_LONG).show();
             finish();
             return;
         }
