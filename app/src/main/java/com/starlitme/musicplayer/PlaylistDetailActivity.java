@@ -254,6 +254,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         super.onResume();
         // 液态玻璃开关（从设置页返回即时生效）
         applyLiquidGlass();
+        // 玻璃重录一帧：浮层已不做无条件每帧重绘，内容变化后需显式推一次
+        if (glassOverlay != null) {
+            glassOverlay.invalidateBackdrop();
+        }
         // 前台自愈：服务死过且绑定未感知（同进程断连不回调）时拉新实例
         if (bound && musicService != null && !musicService.isServiceAlive()) {
             rebindMusicService();

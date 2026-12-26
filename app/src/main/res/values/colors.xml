@@ -48,13 +48,18 @@
          开关见设置页「液态玻璃」，MainActivity 应用到迷你栏/TAB 栏胶囊 -->
     <color name="glass_capsule_bg">#80FFFFFF</color>
     <color name="glass_capsule_stroke">#4DFFFFFF</color>
-    <!-- 液态玻璃真效果层（API33+ GlassOverlayView）：玻璃体几乎不加白 tint
-         （荣耀音乐 = 纯背景透出，更透明）：日间仅 8% 白，夜间见 values-night -->
-    <color name="glass_overlay_tint">#0AFFFFFF</color>
-    <!-- 液态玻璃描边（亮色模式 = 白亮边 + 外圈柔光晕，模拟荣耀音乐的玻璃亮边；
-         白边在浅底上靠亮度差形成轮廓。夜间用淡白描边见 values-night） -->
-    <color name="glass_overlay_stroke">#B3FFFFFF</color>
-    <color name="glass_overlay_highlight">#80FFFFFF</color>
+    <!-- 液态玻璃真效果层（API33+ GlassOverlayView）：日间配方（白霜）。
+         日间底色是浅灰 #F0F0F0、正文是深灰 #333——若照搬夜间那套暗色 tint，
+         玻璃会变成压暗的灰块，透出的深色列表文字还会和迷你栏文字叠在一起，
+         观感脏。日间要用白色霜化：40% 白让玻璃成为一层明确的面（不再发灰），
+         同时把透出的内容糊到"只剩色块"，深色文字在它上面依旧清晰。
+         夜间配方（深色 tint）见 values-night——两套方向相反，不可互相套用。
+         横向对照：日间白霜胶囊区约 248（页面底 240），夜间暗色约 64（页面底 38） -->
+    <color name="glass_fill">#66FFFFFF</color>
+    <color name="glass_sheen">#30FFFFFF</color>
+    <color name="glass_rim">#59FFFFFF</color>
+    <color name="glass_shadow">#0F000000</color>
+    <color name="glass_border">#2EFFFFFF</color>
     <!-- 视频页黑底浮层文字（标题/返回键/手势提示）：页面底恒纯黑不随
           主题，文字必须恒浅色——不能用 @color/white（日间解析为深灰，
           浅色模式下黑底上不可见）。取播放面板正文同色 -->

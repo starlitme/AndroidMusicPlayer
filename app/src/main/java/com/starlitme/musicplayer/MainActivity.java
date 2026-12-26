@@ -241,6 +241,9 @@ public class MainActivity extends AppCompatActivity
         applyVideoTabVisibility();
         // 液态玻璃浮层开关：迷你栏/TAB 栏胶囊换半透明磨砂玻璃底（设置页开关）
         applyLiquidGlass();
+        // 玻璃重录一帧：onResume 时列表/封面/标题栏往往刚变过，
+        // 浮层已不再无条件每帧重绘，需要在这里显式推一次
+        refreshGlass();
     }
 
     /** 液态玻璃覆盖层初始化：绑定内容层（背景捕获来源）与两个胶囊视图 */
@@ -252,6 +255,35 @@ public class MainActivity extends AppCompatActivity
         glassOverlay.bind(findViewById(R.id.local_music_content_root),
                 findViewById(R.id.mini_bar),
                 findViewById(R.id.local_music_bottom_nav));
+        glassOverlay.setBackdropColor(genericGlassBackdrop());
+    }
+
+    /** 玻璃垫底色：取根布局实色背景（black_light，日 F0F0F0/夜 1E1E1E）。
+     *  内容树的透明处若只留纯黑，胶囊边缘会露出黑边，故必须显式垫上 */
+    private int genericGlassBackdrop() {
+        View root = findViewById(R.id.local_music_root);
+        return glassBackdropOf(root, R.color.black_light);
+    }
+
+    /** 读 view 背景色，取不到（非 ColorDrawable/全透明）时退回资源色 */
+    private int glassBackdropOf(View view, int fallbackRes) {
+        if (view != null) {
+            android.graphics.drawable.Drawable bg = view.getBackground();
+            if (bg instanceof android.graphics.drawable.ColorDrawable) {
+                int c = ((android.graphics.drawable.ColorDrawable) bg).getColor();
+                if ((c >>> 24) != 0) {
+                    return c;
+                }
+            }
+        }
+        return getColor(fallbackRes);
+    }
+
+    /** 玻璃立即重录一帧（内容变化后调用；浮层已不做无条件每帧重绘） */
+    private void refreshGlass() {
+        if (glassOverlay != null) {
+            glassOverlay.invalidateBackdrop();
+        }
     }
 
     /** 液态玻璃浮层（设置页开关）：API33+ 走真玻璃覆盖层（GlassOverlayView：抓背景→

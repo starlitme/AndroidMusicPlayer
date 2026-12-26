@@ -38,11 +38,13 @@
     <!-- 液态玻璃浮层底色（夜间 20% 白磨砂——深底上轻微透亮，不抢内容） -->
     <color name="glass_capsule_bg">#33FFFFFF</color>
     <color name="glass_capsule_stroke">#26FFFFFF</color>
-    <!-- 液态玻璃真效果层（API33+）：夜间几乎不加白 tint（更透明，贴近荣耀音乐观感） -->
-    <color name="glass_overlay_tint">#05FFFFFF</color>
-    <!-- 液态玻璃描边（夜间白描边：深底上轮廓清晰） -->
-    <color name="glass_overlay_stroke">#26FFFFFF</color>
-    <color name="glass_overlay_highlight">#40FFFFFF</color>
+    <!-- 液态玻璃真效果层（API33+）：「通透」配方。深色底上体色比日间略高一点，
+         否则玻璃在 #1E1E1E 页面上完全没有面；轮廓交给亮边（34% 白）承担 -->
+    <color name="glass_fill">#26000000</color>
+    <color name="glass_sheen">#12FFFFFF</color>
+    <color name="glass_rim">#57FFFFFF</color>
+    <color name="glass_shadow">#14000000</color>
+    <color name="glass_border">#33FFFFFF</color>
     <!-- 桌面小部件卡片背景/描边（夜间 95% 深底+细白边，与页面底 #1E1E1E 同族） -->
     <color name="music_widget_bg">#F21E1E1E</color>
     <color name="music_widget_stroke">#26FFFFFF</color>
