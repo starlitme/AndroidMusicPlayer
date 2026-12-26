@@ -273,6 +273,8 @@ public class GroupDetailActivity extends AppCompatActivity
         singerTv = bar.findViewById(R.id.mini_bar_singer);
         miniCoverIv = bar.findViewById(R.id.mini_bar_cover);
         miniVinyl = bar.findViewById(R.id.mini_bar_vinyl);
+        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
+        MiniBarUtil.cacheForRotation(miniVinyl);
         songTv.setSelected(true);
         singerTv.setSelected(true);
         miniSpin = ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
@@ -377,6 +379,8 @@ public class GroupDetailActivity extends AppCompatActivity
             // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
             miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
         }
+        // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
+        MiniBarUtil.refreshLayer(miniVinyl);
     }
 
     private void updatePlayAllText() {

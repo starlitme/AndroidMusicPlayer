@@ -26,6 +26,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.palette.graphics.Palette;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.annotation.NonNull;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -87,9 +89,9 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private String coverLoadingTag;
 
     private View miniBar;
+    private android.animation.ObjectAnimator miniSpin;
     private ImageView playIv, qualityIv;
     private TextView songTv, singerTv, qualityTv;
-    private android.animation.ObjectAnimator miniSpin;
     private View miniVinyl;
     private ImageView miniCoverIv;
 
@@ -173,6 +175,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         countTv.setAlpha(0f);
 
         findViewById(R.id.pldetail_back).setOnClickListener(this);
+        // 拖动排序入口：进入/退出「拖动排序」态（行尾出现把手、三点隐藏）
+        findViewById(R.id.pldetail_reorder).setOnClickListener(this);
         // 多选态工具条：全选/全不选、移出歌单、取消
         findViewById(R.id.pl_select_all).setOnClickListener(this);
         findViewById(R.id.pl_select_remove).setOnClickListener(this);
@@ -181,6 +185,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         LinearLayoutManager lm = new LinearLayoutManager(this);
         rv.setLayoutManager(lm);
         rv.setAdapter(new EntryAdapter());
+        // 拖动重排：只在把手(viewId=item_local_music_drag_handle)上启动，
+        // 且仅在「拖动排序」态可用（见 setEntryReorderMode）
+        entryTouchHelper = new ItemTouchHelper(new EntryDragCallback());
+        entryTouchHelper.attachToRecyclerView(rv);
         // 标题栏渐显：header 随列表上滚时标题栏逐步现出实底+歌名（网易云同款行为）
         rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -340,6 +348,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
                 miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
             }
+            // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
+            MiniBarUtil.refreshLayer(miniVinyl);
         }
     }
 
@@ -428,6 +438,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         singerTv = bar.findViewById(R.id.mini_bar_singer);
         miniCoverIv = bar.findViewById(R.id.mini_bar_cover);
         miniVinyl = bar.findViewById(R.id.mini_bar_vinyl);
+        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
+        MiniBarUtil.cacheForRotation(miniVinyl);
         songTv.setSelected(true);
         singerTv.setSelected(true);
         miniSpin = android.animation.ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
@@ -812,6 +824,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             batchRemoveSelected();
         } else if (id == R.id.pl_select_cancel) {
             exitEntrySelectMode();
+        } else if (id == R.id.pldetail_reorder) {
+            setEntryReorderMode(!entryReorderMode);
         }
     }
 
@@ -861,10 +875,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             // 条目索引（选中集/条目操作均用此坐标；0=header 1=播放全部行）
             // → 经 entryOrder 映射成条目真实索引；排序只动显示序，选中集/移出/
             // 三点操作全用真实索引不漂移；playingHere=当前播放行标识（渲染尾部上色）
-            final int displayPos = position - 2;
-            final int entryPos = entryOrder.get(displayPos);
-            boolean playingHere = false;
-            final PlaylistStore.Entry e = playlist.entries.get(entryPos);
+        final int displayPos = position - 2;
+        final int entryPos = entryOrder.get(displayPos);
+        boolean playingHere = false;
+        final PlaylistStore.Entry e = playlist.entries.get(entryPos);
             final LocalMusicBean bean = matched.get(entryPos);
             boolean ok = bean != null;
             EntryVH h = (EntryVH) holder;
@@ -910,6 +924,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 h.itemView.setBackgroundResource(displayPos == playlist.entries.size() - 1
                         ? R.drawable.group_card_bottom : R.drawable.group_card_mid);
                 h.numTv.setText(String.valueOf(displayPos + 1));
+                // 拖动排序态：行尾把手出现、三点隐藏（同槽位互斥），
+                // 点行不播放（避免拖完手一抖就切歌）
+                h.dragHandleIv.setVisibility(entryReorderMode ? View.VISIBLE : View.GONE);
+                h.moreIv.setVisibility(entryReorderMode ? View.GONE : View.VISIBLE);
                 // 当前播放行标识（曲库同款）：序号隐去、序号区换跳动指示条
                 //（暂停停首帧），歌名变红（颜色在渲染尾部统一上色）；
                 // 条目按 stableKey 与当前曲目对号（未匹配行不可能命中）
@@ -946,8 +964,17 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     enterEntrySelectMode(entryPos);
                     return true;
                 });
-                h.moreIv.setVisibility(View.VISIBLE);
+                // 拖动排序态：把手出现在 ⋮ 的同槽位，两者互斥
+                h.moreIv.setVisibility(entryReorderMode ? View.GONE : View.VISIBLE);
                 h.moreIv.setOnClickListener(v -> showEntryMenu(h.moreIv, entryPos, bean, e));
+                // 把手：按下即起拖（配合 isLongPressDragEnabled=false 的"必须按把手"）
+                h.dragHandleIv.setOnTouchListener((v, ev) -> {
+                    if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                            && entryReorderMode && entryTouchHelper != null) {
+                        entryTouchHelper.startDrag(h);
+                    }
+                    return false;
+                });
             }
             // 内容渲染照常走完（多选态同 Normal 行显示歌名/歌手/时长/音质，口径同曲库多选）
             h.songTv.setText(e.song);
@@ -995,6 +1022,119 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     }
 
     // ==================== 列表排序（组内页同款：卡片首行 + 吸顶双入口，视图序不写盘） ====================
+
+    // ==================== 拖动排序（改真实存储顺序，落盘） ====================
+
+    /** 是否处于「拖动排序」态：行尾显示把手、三点隐藏、点行不播放 */
+    private boolean entryReorderMode = false;
+
+    /** 拖动助手引用：把手的按下事件要调 startDrag 才能起拖 */
+    private ItemTouchHelper entryTouchHelper;
+
+    /** 进入/退出拖动排序态。
+     *  只在「默认顺序」下允许：歌名/歌手排序是视图序（不写盘），此时拖动拖动
+     *  只会让人误以为改的是歌单顺序，所以先要求切回默认顺序 */
+    private void setEntryReorderMode(boolean on) {
+        if (on && sortField != 0) {
+            Toast.makeText(this, "请先切换到「默认顺序」再拖动排序", Toast.LENGTH_LONG).show();
+            return;
+        }
+        entryReorderMode = on;
+        if (rv.getAdapter() != null) {
+            rv.getAdapter().notifyDataSetChanged();
+        }
+        toast(on ? "拖动行尾把手可调整顺序，再次点击该按钮退出" : "已退出拖动排序");
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    /** 拖动重排回调：把拖动结果写进 playlist.entries 并落盘。
+     *  只处理条目（前两项是头部与播放全部行，不可拖） */
+    private class EntryDragCallback extends ItemTouchHelper.SimpleCallback {
+
+        EntryDragCallback() {
+            super(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+        }
+
+        @Override
+        public boolean isLongPressDragEnabled() {
+            return false; // 必须按住把手，避免和点行/长按多选抢手势
+        }
+
+        @Override
+        public boolean isItemViewSwipeEnabled() {
+            return false;
+        }
+
+        @Override
+        public int getMovementFlags(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+            int pos = vh.getBindingAdapterPosition();
+            // 头两项（头部/播放全部行）不给拖动标志
+            if (pos < 2) {
+                return makeMovementFlags(0, 0);
+            }
+            return super.getMovementFlags(rv, vh);
+        }
+
+        @Override
+        public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh,
+                              @NonNull RecyclerView.ViewHolder target) {
+            int fromDisplay = vh.getBindingAdapterPosition() - 2;
+            int toDisplay = target.getBindingAdapterPosition() - 2;
+            if (toDisplay < 0 || fromDisplay < 0
+                    || fromDisplay >= entryOrder.size() || toDisplay >= entryOrder.size()) {
+                return false;
+            }
+            // 必须同时搬运三份「按条目下标」的数据，否则行内会出现错配：
+            //   entryOrder —— 显示位置 → 条目下标
+            //   entries    —— 歌名（直接取条目字段）
+            //   matched    —— 歌手/专辑/音质（按同一下标取匹配到的 bean）
+            // 只搬 entries 时，歌名跟着走了、歌手还留在原下标，实测就是
+            // "歌名是A、歌手是B"。写盘仍在 clearView 做一次。
+            Integer moved = entryOrder.remove(fromDisplay);
+            entryOrder.add(toDisplay, moved);
+            if (playlist != null
+                    && fromDisplay < playlist.entries.size()
+                    && toDisplay < playlist.entries.size()) {
+                PlaylistStore.Entry movedEntry = playlist.entries.remove(fromDisplay);
+                playlist.entries.add(toDisplay, movedEntry);
+            }
+            if (fromDisplay < matched.size() && toDisplay < matched.size()) {
+                LocalMusicBean movedBean = matched.remove(fromDisplay);
+                matched.add(toDisplay, movedBean);
+            }
+            rv.getAdapter().notifyItemMoved(fromDisplay + 2, toDisplay + 2);
+            return true;
+        }
+
+        @Override
+        public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int direction) {
+            // 不支持滑动删除
+        }
+
+        @Override
+        public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+            super.clearView(rv, vh);
+            // 拖动结束：entries 在 onMove 里已随拖动同步搬好（天然序），
+            // 这里只需按最终显示序重建索引表并落盘。
+            if (playlist == null) {
+                return;
+            }
+            // 重排后回到自然序显示（索引全部对齐）
+            sortField = 0;
+            rebuildOrder();
+            // 只重绑受影响区间：拖动刚结束时整表 notifyDataSetChanged 会让
+            // 复用中的行沿用上一行已渲染的文案（实测出现"歌名是A、歌手是B"的
+            // 错配，退出重进则完全正常——数据本身是对的，纯刷新问题）。
+            // 逐位置重绑能强制每个 ViewHolder 用当前 position 的数据重绘。
+            if (rv.getAdapter() != null) {
+                rv.getAdapter().notifyItemRangeChanged(2, entryOrder.size());
+            }
+            PlaylistStore.update(PlaylistDetailActivity.this, playlist);
+        }
+    }
 
     /** 排序菜单（组内页同款）：默认顺序 / 歌名 / 歌手；点当前项切换升降序，
      *  当前项与方向在菜单里标注；多选态不响应（先完成多选再排序） */
@@ -1197,6 +1337,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private static class EntryVH extends RecyclerView.ViewHolder {
         TextView numTv, songTv, singerTv, durationTv;
         ImageView indicatorIv, moreIv;
+        ImageView dragHandleIv;   // 拖动排序把手（与 moreIv 同槽位互斥）
         ImageView qualityIv;
         TextView qualityTv;
 
@@ -1208,6 +1349,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             durationTv = v.findViewById(R.id.item_local_music_duration);
             indicatorIv = v.findViewById(R.id.item_local_music_indicator);
             moreIv = v.findViewById(R.id.item_local_music_more);
+            dragHandleIv = v.findViewById(R.id.item_local_music_drag_handle);
             qualityIv = v.findViewById(R.id.item_local_music_quality_icon);
             qualityTv = v.findViewById(R.id.item_local_music_quality_text);
         }

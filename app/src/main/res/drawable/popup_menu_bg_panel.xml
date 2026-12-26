@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放列表面板「清空」按钮背景（跟随系统主题，且与面板背景一致）。
+     面板背景用的是 @color/floating_bar_bg（日 #F2FFFFFF / 夜 #F2202020），
+     所以按钮也取同一色——两者一致、不做高亮，避免按钮在面板上浮成一块异色。
+     日/夜差异由该颜色资源自身的 values / values-night 变体提供。
+     可点性靠 ripple 与图标表达，不靠底色 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/floating_bar_bg"/>
+    <corners android:radius="8dp"/>
+</shape>

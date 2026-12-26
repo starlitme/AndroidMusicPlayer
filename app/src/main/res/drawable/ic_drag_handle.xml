@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Design「drag_indicator」：两列三行圆点，表示"可拖动排序"。
+     pathData 取自 Material Symbols（Apache 2.0），24dp 网格、原点直径 3、
+     列距 6、行距 6，视觉左右留白均衡（比三点竖排的 more_vert 更像把手）。
+     fill 默认 #FFFFFFFF，实际颜色由代码 setColorFilter 指定 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,5.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14,5.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,10.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14,10.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,15.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14,15.5m-1.5,0a1.5,1.5 0 1,0 3,0a1.5,1.5 0 1,0 -3,0"/>
+</vector>

@@ -1075,6 +1075,60 @@ public class MusicService extends MediaSessionService {
         return musicList;
     }
 
+    /**
+     * 批量匹配标签写盘后，把新标签同步进内存列表并刷新界面。
+     *
+     * 为什么必须做这一步：列表的歌名/歌手/专辑直接取自 MediaStore 的
+     * TITLE/ARTIST/ALBUM 列（见本类读取 MediaStore 处），而 Android 10+ 下
+     * MediaStore 不会因为音频文件被改写就从 ID3 重新提取这些列（实测触发
+     * 媒体重扫后 artist 仍是 NULL）。所以文件里标签已经写对了，界面却还显示
+     * 旧值——只能由写入方把结果回填给列表。
+     *
+     * 按曲目稳定键（uri 优先，退回 path）匹配，与重扫定位同一口径。
+     */
+    public void applyMatchedTags(String key, String title, String artist, String album) {
+        if (key == null || key.isEmpty() || musicList == null) {
+            Log.d("BatchTag", "applyMatchedTags: 参数无效 key=" + key);
+            return;
+        }
+        LocalMusicBean hit = null;
+        for (LocalMusicBean b : musicList) {
+            if (b != null && key.equals(b.getStableKey())) {
+                Log.d("BatchTag", "applyMatchedTags 命中: key=" + key
+                        + " | " + b.getSong() + "/" + b.getSinger()
+                        + " -> " + title + "/" + artist);
+                if (title != null && !title.isEmpty()) {
+                    b.setSong(title);
+                }
+                if (artist != null && !artist.isEmpty()) {
+                    b.setSinger(artist);
+                }
+                if (album != null && !album.isEmpty()) {
+                    b.setAlbum(album);
+                }
+                hit = b;
+                break;
+            }
+        }
+        if (hit == null) {
+            return;
+        }
+        // 播放队列持有的是同一批对象，但可能有独立副本列表：一并同步，
+        // 否则通知栏/播放页显示的仍是旧标签
+        if (playQueue != null) {
+            for (LocalMusicBean b : playQueue) {
+                if (b != null && key.equals(b.getStableKey())) {
+                    b.setSong(hit.getSong());
+                    b.setSinger(hit.getSinger());
+                    b.setAlbum(hit.getAlbum());
+                }
+            }
+        }
+        // 列表源已变，通知界面重建（MainActivity.onListLoaded → adapter.onDataSetChanged）
+        notifyListLoaded();
+        updateNotification();
+    }
+
     /** 首次绑定后由 Activity 调用，重复调用幂等；冷启动自动恢复上次播放的曲目（第一次打开播第一首） */
     public void ensureMusicLoaded() {
         if (listLoaded) {
@@ -1591,6 +1645,61 @@ public class MusicService extends MediaSessionService {
             return;
         }
         playBean(playQueue.get(queuePos));
+    }
+
+    /**
+     * 调整队列顺序：把 from 位置的曲目移到 to 位置（播放列表面板拖动排序用）。
+     *
+     * 只动队列、不动曲库（musicList 永远媒体库序），随后重算 queueIndex
+     * 并落盘——顺序按 stableKey 序列持久化，所以拖动结果能跨重启保留。
+     * 正在播放的曲目引用不变（只是队列位置变了），播放不会中断。
+     */
+    public boolean moveQueueItem(int from, int to) {
+        ensureQueue();
+        if (from == to || from < 0 || to < 0
+                || from >= playQueue.size() || to >= playQueue.size()) {
+            return false;
+        }
+        LocalMusicBean bean = playQueue.remove(from);
+        playQueue.add(to, bean);
+        // 当前曲在队列中的位置随之改变，重算（红字高亮依赖它）
+        LocalMusicBean cur = currentTrackOrNull();
+        queueIndex = cur == null ? -1 : playQueue.indexOf(cur);
+        shuffleHistory = null; // 手动定序后随机历史作废
+        saveQueueOrder();
+        return true;
+    }
+
+    /**
+     * 清空播放队列（播放列表面板标题栏「清空」）。语义与「移除最后一首」
+     * 保持一致：停播但不销毁服务，退回库序直通状态。
+     *
+     * 为什么不保留当前曲：空队列 + 顺序模式会变成"下一首永远重播当前曲"
+     * 的死队列（见 restoreQueueOrder 注释），所以清空即停播，避免留下
+     * 一个按了没反应的状态。
+     *
+     * 返回 false：队列本来就是空的
+     */
+    public boolean clearQueue() {
+        ensureQueue();
+        if (playQueue.isEmpty()) {
+            return false;
+        }
+        playQueue.clear();
+        shuffleHistory = null;
+        saveQueueOrder();
+        if (isUiPlaying()) {
+            pause();
+        }
+        pausePositionInSong = 0;
+        abandonFocus();
+        currentPlayPosition = -1;
+        queueIndex = -1;
+        updateNotification();
+        notifyPlaybackChanged();
+        notifyTrackChanged();
+        sendSbLrcState(false, "");
+        return true;
     }
 
     /** 从播放队列移除曲目（播放列表 × 按钮）。首页列表不受影响。

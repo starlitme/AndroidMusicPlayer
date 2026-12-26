@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放列表面板的一行：序号 | 歌名 + 歌手（两行）| 拖动把手 | × 移除。
+     尺寸对齐主页列表行（序号 15sp 灰、歌名 16sp），两行文案分别 singleLine
+     + ellipsize，所以长歌名/长歌手只会自己省略，不会把别的元素挤走。
+     配色不在这里写死：面板有「跟随系统 / 强制深色」两种模式，颜色由
+     PlaylistPopup 按模式 setTextColor/setColorFilter 下发。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/queue_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="52dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingLeft="20dp"
+    android:paddingRight="8dp">
+
+    <!-- 序号：与主页列表一致（15sp、宽度收一点让长序号也不挤标题） -->
+    <TextView
+        android:id="@+id/queue_num"
+        android:layout_width="22dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:textSize="15sp"
+        android:includeFontPadding="false"/>
+
+    <!-- 歌名 + 歌手：占满剩余宽度，两行都省略号收尾 -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginLeft="10dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/queue_song"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp"
+            android:singleLine="true"
+            android:ellipsize="end"/>
+
+        <TextView
+            android:id="@+id/queue_singer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:textSize="12sp"
+            android:singleLine="true"
+            android:ellipsize="end"/>
+    </LinearLayout>
+
+    <!-- 拖动把手：唯一能启动拖动的区域（防止点行播放被误拖），
+         48dp 触摸区装 20dp 图标 -->
+    <FrameLayout
+        android:layout_width="48dp"
+        android:layout_height="48dp">
+
+        <ImageView
+            android:id="@+id/queue_handle"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_drag_handle"
+            android:contentDescription="@null"/>
+    </FrameLayout>
+
+    <!-- 移除：触摸区 40dp（原来只有 24dp，偏小易点不中），× 图标保持 16dp 观感 -->
+    <FrameLayout
+        android:layout_width="40dp"
+        android:layout_height="40dp">
+
+        <ImageView
+            android:id="@+id/queue_close"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_close"
+            android:contentDescription="@null"/>
+    </FrameLayout>
+</LinearLayout>

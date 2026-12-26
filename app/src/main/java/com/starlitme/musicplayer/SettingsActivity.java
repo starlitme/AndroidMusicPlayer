@@ -364,6 +364,65 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
         prefs.edit().putBoolean(StatusBarLrcService.KEY_SB_LRC_CFG_OPEN, false).apply();
     }
 
+    /** 关闭对话框，忽略"已关闭"等异常（Activity 可能已销毁） */
+    private void dismissQuietly(android.app.Dialog d) {
+        if (d == null) {
+            return;
+        }
+        try {
+            if (d.isShowing()) {
+                d.dismiss();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 发现新版本：展示版本/体积/更新说明，"前往下载"打开浏览器。
+     *
+     * 优先用 APK 直链（省用户一次点击），直链缺失时退回 release 页面。
+     * 正文是 GitHub 上写的 Markdown，这里原样展示、不做渲染。
+     */
+    private void showUpdateDialog(final UpdateChecker.Result r) {
+        StringBuilder msg = new StringBuilder();
+        String size = UpdateChecker.readableSize(r.apkSize);
+        msg.append("最新版本：").append(r.tag);
+        if (!size.isEmpty()) {
+            msg.append("（").append(size).append("）");
+        }
+        msg.append("\n\n");
+        String notes = r.notes == null ? "" : r.notes.trim();
+        if (notes.length() > 600) {
+            notes = notes.substring(0, 600) + "…";
+        }
+        msg.append(notes.isEmpty() ? "（该版本未填写更新说明）" : notes);
+        msg.append("\n\n将在浏览器中下载，请下载后手动安装。");
+
+        DialogDim.attach(SettingsActivity.this, new AlertDialog.Builder(SettingsActivity.this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("发现新版本")
+                .setMessage(msg.toString())
+                .setPositiveButton("前往下载", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        String url = r.hasApk() ? r.apkUrl : r.pageUrl;
+                        if (url == null || url.isEmpty()) {
+                            Toast.makeText(SettingsActivity.this,
+                                    "没有可用的下载地址", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                        } catch (Exception e) {
+                            Toast.makeText(SettingsActivity.this,
+                                    "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("稍后", null)
+                .show());
+    }
+
     /** 关于区：回读 App 实际版本号（与 build.gradle 同步，无需手改）；GitHub 行点击拉起浏览器 */
     private void initAbout() {        TextView versionTv = findViewById(R.id.settings_tv_version);
         String versionName;
@@ -374,6 +433,66 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             versionName = "未知";
         }
         versionTv.setText("v" + versionName);
+
+        // 检查更新：手动触发，读 GitHub Releases 最新发布。
+        // 只做"检查 + 跳浏览器"，不在应用内下载安装——因此无需安装权限，
+        // 也不受签名一致性约束。
+        final String localVersion = versionName;
+        final TextView updateStatus = findViewById(R.id.settings_tv_update_status);
+        findViewById(R.id.settings_row_update).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                updateStatus.setText("检查中…");
+                // 进度框可取消：网络不可达时最长会等约 12 秒（直连 6s + 备用 6s），
+                // 没有取消入口会让人以为卡死。取消即中断请求，不再回主线程改 UI。
+                // 必须用 androidx 的 AlertDialog：平台的 android.app.AlertDialog 不认
+                // ThemeOverlay_MusicPlayer_AlertDialog，会退回系统默认（浅色）外观，
+                // 在深色设置页上几乎看不见
+                final AlertDialog progress = new AlertDialog.Builder(
+                        SettingsActivity.this, R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                        .setTitle("检查更新")
+                        .setMessage("正在获取最新版本…")
+                        .setNegativeButton("取消", null)
+                        .setCancelable(true)
+                        .show();
+                final UpdateChecker.Request req = UpdateChecker.check(localVersion,
+                        new UpdateChecker.Callback() {
+                    @Override
+                    public void onResult(UpdateChecker.Result r) {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        dismissQuietly(progress);
+                        if (!r.ok) {
+                            updateStatus.setText("检查失败");
+                            Toast.makeText(SettingsActivity.this,
+                                    r.error == null ? "检查失败" : r.error,
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (!r.newer) {
+                            updateStatus.setText("已是最新");
+                            Toast.makeText(SettingsActivity.this,
+                                    "当前 v" + localVersion + " 已是最新版本",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        updateStatus.setText("有新版 " + r.tag);
+                        showUpdateDialog(r);
+                    }
+                });
+                progress.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                    @Override
+                    public void onDismiss(android.content.DialogInterface d) {
+                        // 用户取消（或返回键关闭）：中断请求；状态文字回到可重试的样子
+                        if (!req.isCancelled()) {
+                            req.cancel();
+                            updateStatus.setText("点击检查");
+                        }
+                    }
+                });
+            }
+        });
 
         // GitHub 行：与“配置”同款展开逻辑；展开后点链接才拉起浏览器
         final View githubUrl = findViewById(R.id.settings_item_github_url);
@@ -391,7 +510,30 @@ public class SettingsActivity extends AppCompatActivity implements View.OnClickL
             public void onClick(View v) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/starlitme/AndroidMusicPlayer")));
+                            Uri.parse(AppInfo.REPO_URL)));
+                } catch (Exception e) {
+                    Toast.makeText(SettingsActivity.this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        // Gitee 行：与 GitHub 行同款展开逻辑（国内镜像地址）
+        final View giteeUrl = findViewById(R.id.settings_item_gitee_url);
+        final View giteeArrow = findViewById(R.id.settings_gitee_arrow);
+        findViewById(R.id.settings_item_gitee).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean show = giteeUrl.getVisibility() != View.VISIBLE;
+                giteeUrl.setVisibility(show ? View.VISIBLE : View.GONE);
+                giteeArrow.animate().rotation(show ? 90f : 0f).setDuration(150).start();
+            }
+        });
+        giteeUrl.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(AppInfo.REPO_URL_GITEE)));
                 } catch (Exception e) {
                     Toast.makeText(SettingsActivity.this, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show();
                 }

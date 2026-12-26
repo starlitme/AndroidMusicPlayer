@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放页播放列表面板「清空」按钮背景（恒深色）。
+     该面板在播放页以 THEME_FORCE_DARK 渲染、不随系统日夜切换，而
+     popup_menu_bg 是随系统切换的（日 #F2FFFFFF / 夜 #F2101010），
+     浅色模式下会变成白底浮在深色卡片上——所以这里固定深色。
+     取值与面板卡片本身**完全相同**（#F2202020 = floating_bar_bg 夜间值），
+     即按钮背景与面板背景一致、不做高亮：早先用 #33FFFFFF 弱白会明显浮起，
+     在深色面板上很突兀。可点性由 ripple 与图标本身表达，不需要靠底色区分。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#F2202020"/>
+    <corners android:radius="8dp"/>
+</shape>

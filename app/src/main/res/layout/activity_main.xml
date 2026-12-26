@@ -127,12 +127,17 @@
                         android:visibility="gone"
                         android:id="@+id/local_music_title_select">
 
-                    <!-- 全选勾选框：20dp 图标居 44dp 触摸区，左 padding 16dp
-                         与列表行勾选框大致对齐；态由 Java 绘制 -->
+                    <!-- 全选勾选框：**与歌单详情页多选工具条完全同规格**
+                         （20dp 图标居 44dp 触摸区、容器左内距 6dp），而不是照列表行
+                         勾选圈做——两处本来就不同：歌单页那个圈更大（20dp）、
+                         圆心偏左（实测 27.7dp），列表行是 16dp / 圆心 31.8dp。
+                         主页标题栏自带 16dp 内距，故用 -10dp 抵消后从 6dp 起，
+                         与歌单页的 6+12-6=12dp 起点一致 -->
                     <FrameLayout
                             android:layout_width="44dp"
                             android:layout_height="44dp"
-                            android:layout_marginLeft="6dp"
+                            android:layout_marginLeft="-13dp"
+                            android:paddingLeft="6dp"
                             android:background="?attr/selectableItemBackgroundBorderless">
 
                         <ImageView
@@ -168,6 +173,18 @@
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:contentDescription="@null"
                             android:id="@+id/local_music_select_add"/>
+
+                    <!-- 批量匹配标签：与单曲三点菜单「音乐标签」同一个 tag 图标，
+                         让"这是标签功能"在两个入口上一致 -->
+                    <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_mdi_tag"
+                            android:tint="@color/white"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@null"
+                            android:id="@+id/local_music_select_match"/>
 
                     <!-- 取消：开源图标 Material Symbols close（X 叉，Apache 2.0）；
                          padding 4.5dp：X 叉 bbox 14/24 小于圆环 20/24，收窄

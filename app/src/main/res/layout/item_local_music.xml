@@ -61,7 +61,7 @@
 
             <ImageView
                     android:layout_width="wrap_content"
-                    android:layout_height="12dp"
+                    android:layout_height="14dp"
                     android:id="@+id/item_local_music_quality_icon"
                     android:adjustViewBounds="true"
                     android:src="@drawable/ic_wyy_sq"
@@ -69,21 +69,23 @@
                     android:contentDescription="@null"/>
 
             <!-- 128K/192K 描边胶囊：与官方 HQ/SQ/Hi-Res 徽标同规格对齐——
-                 总高 12dp、左右内距 2dp、圆角 2.5、框线 0.5dp（见 bg_quality_tag_outline），
-                 颜色保持灰系与官方金色区分。
-                 注意：与图标互斥显示（本标签必为行首元素），不设 marginLeft——
-                 左缘与图标行对齐，否则比 HQ 徽标缩进 -->
+                  总高 14dp、左右内距 4dp、圆角 3dp、框线 0.5dp（见 bg_quality_tag_outline），
+                  颜色保持灰系与官方金色区分。
+                  注：原为 12dp 高 / 9sp 字号，实测徽标内文字视觉上比胶囊还大（9sp 中文
+                  在 12dp 容器里没有留白），已整体放大一档。
+                  注意：与图标互斥显示（本标签必为行首元素），不设 marginLeft——
+                  左缘与图标行对齐，否则比 HQ 徽标缩进 -->
             <!-- 音质标签胶囊：192K/128K 灰色描边胶囊；歌单页未匹配时复用此标签
                   显示「无音源」三字（灰），与 192K 同规格 -->
             <TextView
                     android:layout_width="wrap_content"
-                    android:layout_height="12dp"
+                    android:layout_height="14dp"
                     android:id="@+id/item_local_music_quality_text"
                     android:gravity="center"
                     android:includeFontPadding="false"
-                    android:paddingLeft="2dp"
-                    android:paddingRight="2dp"
-                    android:textSize="9sp"
+                    android:paddingLeft="4dp"
+                    android:paddingRight="4dp"
+                    android:textSize="10sp"
                     android:textStyle="bold"
                     android:textColor="@color/grey_light"
                     android:background="@drawable/bg_quality_tag_outline"
@@ -94,7 +96,7 @@
                     android:layout_height="wrap_content"
                     android:id="@+id/item_local_music_singer"
                     android:layout_marginLeft="4dp"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textColor="@color/grey_light"
                     android:singleLine="true"
                     android:ellipsize="end"/>
@@ -121,5 +123,20 @@
             android:src="@drawable/ic_more_vert"
             android:tint="@color/grey_light"
             android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@null"/>
+
+    <!-- 拖动排序把手：与三点**同槽位**（同 24dp 容器、同 marginLeft），
+         两者互斥显示——歌单详情页进入「排序」态时把手出现、三点隐藏，
+         所以默认态零占位、主列表观感完全不变。
+         默认 GONE：只有歌单详情页的重排态会把 visible 置 true -->
+    <ImageView
+            android:visibility="gone"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:padding="2dp"
+            android:id="@+id/item_local_music_drag_handle"
+            android:layout_marginLeft="10dp"
+            android:src="@drawable/ic_drag_handle"
+            android:tint="@color/grey_light"
             android:contentDescription="@null"/>
 </LinearLayout>

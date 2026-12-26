@@ -103,7 +103,7 @@
                 android:textColor="@color/white"
                 android:hint="默认 60"
                 android:textColorHint="@color/grey_light"
-                android:backgroundTint="@color/neteas_red"/>
+                android:backgroundTint="@color/divider"/>
     </LinearLayout>
 
     <!-- 文件夹过滤：点开多选对话框（勾选=显示，未勾选=隐藏），右侧小字显示当前状态 -->
@@ -153,28 +153,28 @@
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
-                android:layout_marginRight="6dp"
+                android:layout_marginRight="7dp"
                 android:id="@+id/settings_btn_rescan"
                 android:gravity="center"
                 android:text="重新扫描"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="#FFFFFFFF"
-                android:background="@color/neteas_red"/>
+                android:background="@drawable/btn_settings_primary"/>
 
         <!-- 保存并扫描（次操作，灰底）居右 -->
         <TextView
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1"
-                android:layout_marginLeft="6dp"
+                android:layout_marginLeft="7dp"
                 android:id="@+id/settings_btn_save"
                 android:gravity="center"
                 android:text="保存并扫描"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="@color/white"
-                android:background="@color/secondary_btn_bg"/>
+                android:background="@drawable/btn_settings_secondary"/>
     </LinearLayout>
 
     <!-- 播放 -->
@@ -191,7 +191,7 @@
     <!-- 与其他应用同时播放：开=忽略音频焦点（不打断别人也不被打断，两边同时出声） -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -257,7 +257,7 @@
          首次保存需授权音乐目录） -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -668,7 +668,7 @@
           独立播放页，横竖屏跟随视频）；关闭即回两 Tab 现状 -->
      <LinearLayout
              android:layout_width="match_parent"
-             android:layout_height="48dp"
+             android:layout_height="52dp"
              android:orientation="horizontal"
              android:gravity="center_vertical"
              android:paddingLeft="16dp"
@@ -703,7 +703,7 @@
     <!-- 跟随系统 -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -728,7 +728,7 @@
     <!-- 手动深浅色（跟随系统开启时禁用置灰） -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -753,7 +753,7 @@
          跟随日夜主题色；默认关保持原实底观感） -->
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -787,7 +787,7 @@
 
     <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingLeft="16dp"
@@ -1079,6 +1079,36 @@
                 android:textColor="@color/grey_light"/>
     </LinearLayout>
 
+    <!-- 检查更新：与其它行同规格（44dp、16dp 内距、15sp）。
+         点击后联网读 GitHub Releases 最新发布，结果写在同一行的右侧文字里；
+         有新版则弹窗并跳浏览器下载（不在应用内安装）。 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:background="?attr/selectableItemBackground"
+            android:id="@+id/settings_row_update">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="检查更新"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/settings_tv_update_status"
+                android:text="点击检查"
+                android:textSize="15sp"
+                android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
     <!-- 作者 -->
     <LinearLayout
             android:layout_width="match_parent"
@@ -1150,6 +1180,58 @@
             android:background="?attr/selectableItemBackground"
             android:id="@+id/settings_item_github_url"
             android:text="https://github.com/starlitme/AndroidMusicPlayer"
+            android:textSize="14sp"
+            android:textColor="@color/white"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:visibility="gone"/>
+
+    <!-- Gitee 项目地址（国内镜像，与 GitHub 并列；同样是「点开展开链接行」） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_item_gitee">
+
+        <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_gitee"
+                android:tint="@color/white"
+                android:contentDescription="@null"/>
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="12dp"
+                android:text="Gitee 项目地址"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/grey_light"
+                android:id="@+id/settings_gitee_arrow"
+                android:contentDescription="@null"/>
+    </LinearLayout>
+
+    <!-- Gitee 链接行（默认收起） -->
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:id="@+id/settings_item_gitee_url"
+            android:text="https://gitee.com/starlitme/AndroidMusicPlayer"
             android:textSize="14sp"
             android:textColor="@color/white"
             android:maxLines="1"

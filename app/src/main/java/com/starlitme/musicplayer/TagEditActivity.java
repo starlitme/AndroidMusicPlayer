@@ -1142,9 +1142,25 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
             @Override
             public void run() {
                 try {
-                    writeBack(title, artist, album, albumArtist, year, track, disc,
-                            genre, composer, lyricist, arranger, comment,
-                            lyrics, coverOp, coverBytes);
+                    // 写入逻辑已抽到 TagWriter（批量匹配共用同一套）：
+                    // 直写 / ID3v1→v2.3 升级 / 封面三态 / Android 10 uri 回写
+                    TagWriter.Edit edit = new TagWriter.Edit();
+                    edit.title = title;
+                    edit.artist = artist;
+                    edit.album = album;
+                    edit.albumArtist = albumArtist;
+                    edit.year = year;
+                    edit.track = track;
+                    edit.disc = disc;
+                    edit.genre = genre;
+                    edit.composer = composer;
+                    edit.lyricist = lyricist;
+                    edit.arranger = arranger;
+                    edit.comment = comment;
+                    edit.lyrics = lyrics;
+                    edit.coverOp = coverOp;
+                    edit.coverBytes = coverBytes;
+                    TagWriter.write(TagEditActivity.this, filePath, fileUri, edit);
                     // 写入后自校验：从已写出的临时结论直接确认（不走文件二次读：
                     // 正在播放的文件被 MediaPlayer 持锁，手机上即时读回不可靠，
                     // PC 拉包验证已证明写入层正确；此处仅确认非异常即可）
@@ -1152,7 +1168,8 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
                     // MediaStore 行同步双写：标题/歌手/专辑直接 UPDATE（不赌系统
                     // extractor 对 ID3v2.3 UTF-16 的重提取——部分 ROM 不更新或提取错，
                     // 列表显示的就是这些列）
-                    final int updated = syncMediaStoreRow(title, artist, album);
+                    final int updated = TagWriter.syncMediaStoreRow(
+                            TagEditActivity.this, fileUri, filePath, title, artist, album);
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
@@ -1201,151 +1218,6 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         });
     }
 
-    /** 写回统一链路：Android 11+ 已授所有文件访问 / Android 9- → File 直写
-     *  （JAudioTagger 原地改标签零拷贝）；Android 10 → MediaStore uri 覆盖回写 */
-    private void writeBack(String title, String artist, String album, String albumArtist,
-                           String year, String track, String disc, String genre,
-                           String composer, String lyricist, String arranger,
-                           String comment, String lyrics, int coverOp,
-                           byte[] coverBytes) throws Exception {
-        boolean fastPath = Build.VERSION.SDK_INT < 29
-                || (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager());
-        if (fastPath) {
-            writeDirect(title, artist, album, albumArtist, year, track, disc, genre,
-                    composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
-            return;
-        }
-        // Android 10：MediaStore uri 覆盖回写（临时副本中转）
-        File tmp = null;
-        try {
-            String name = new File(filePath).getName();
-            tmp = new File(getCacheDir(), "tag_edit_" + System.currentTimeMillis() + "_" + name);
-            copyToTmp(tmp);
-
-            AudioFile af = AudioFileIO.read(tmp);
-            Tag tag = af.getTag();
-            if (tag == null) {
-                tag = af.createDefaultTag();
-            }
-            tag = ensureV2Tag(af, tag); // ID3v1-only 老文件升级 v2.3（防中文变问号）
-            applyEdits(tag, title, artist, album, albumArtist, year, track, disc, genre,
-                    composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
-            AudioFileIO.write(af);
-
-            // 回写原媒体 uri（truncate 模式覆盖，保持文件身份不换 MediaStore 行）
-            OutputStream os = getContentResolver().openOutputStream(
-                    Uri.parse(fileUri), "wt");
-            if (os == null) {
-                throw new Exception("无法打开文件写入");
-            }
-            FileInputStream fin = new FileInputStream(tmp);
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            try {
-                while ((n = fin.read(buf)) > 0) {
-                    os.write(buf, 0, n);
-                }
-                os.flush();
-            } finally {
-                fin.close();
-                os.close();
-            }
-        } finally {
-            if (tmp != null && tmp.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
-            }
-        }
-    }
-
-    /** 低版本直写：File 原地改标签（JAudioTagger 内部重排标签区，不动音频帧） */
-    private void writeDirect(String title, String artist, String album, String albumArtist,
-                             String year, String track, String disc, String genre,
-                             String composer, String lyricist, String arranger,
-                             String comment, String lyrics, int coverOp,
-                             byte[] coverBytes) throws Exception {
-        File f = new File(filePath);
-        if (!f.exists()) {
-            throw new Exception("文件不存在");
-        }
-        AudioFile af = AudioFileIO.read(f);
-        Tag tag = af.getTag();
-        if (tag == null) {
-            tag = af.createDefaultTag();
-        }
-        tag = ensureV2Tag(af, tag);
-        applyEdits(tag, title, artist, album, albumArtist, year, track, disc, genre,
-                composer, lyricist, arranger, comment, lyrics, coverOp, coverBytes);
-        AudioFileIO.write(af);
-    }
-
-    /** ID3v1-only 文件升级：老 MP3（网易/早期下载）常见只有 ID3v1——定长 30 字节
-     *  且不支持中文，JAudioTagger 把中文字段写进 ID3v1 会逐字替换为问号
-     *  （实测手机端《愿与愁》乱码根因）。检测到 v1 tag 时新建 ID3v2.3 承载
-     *  全部字段（UTF-16），原 v1 里可读的 ASCII 字段先迁移，乱码字段丢弃。
-     *  返回实际使用的 tag（含升级） */
-    private Tag ensureV2Tag(AudioFile af, Tag tag) {
-        if (!(tag instanceof org.jaudiotagger.tag.id3.ID3v1Tag)
-                && !(tag instanceof org.jaudiotagger.tag.id3.ID3v11Tag)) {
-            return tag;
-        }
-        try {
-            org.jaudiotagger.tag.id3.ID3v23Tag v2 = new org.jaudiotagger.tag.id3.ID3v23Tag();
-            String[][] migrate = {
-                    {safeFirst(tag, FieldKey.TITLE), "TITLE"},
-                    {safeFirst(tag, FieldKey.ARTIST), "ARTIST"},
-                    {safeFirst(tag, FieldKey.ALBUM), "ALBUM"},
-                    {safeFirst(tag, FieldKey.YEAR), "YEAR"},
-                    {safeFirst(tag, FieldKey.GENRE), "GENRE"},
-            };
-            for (String[] m : migrate) {
-                String v = m[0];
-                if (v != null && !v.trim().isEmpty() && v.matches("\\p{ASCII}+")) {
-                    try {
-                        v2.setField(FieldKey.valueOf(m[1]), v);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-            af.setTag(v2);
-            return v2;
-        } catch (Throwable ignored) {
-            return tag;
-        }
-    }
-
-    /** 统一的应用编辑：空值=删字段，有值=覆盖写入；封面三态处理。
-     *  两条写路径共用，保证行为一致 */
-    private void applyEdits(Tag tag, String title, String artist, String album,
-                            String albumArtist, String year, String track, String disc,
-                            String genre, String composer, String lyricist,
-                            String arranger, String comment, String lyrics,
-                            int coverOp, byte[] coverBytes) {
-        setOrDelete(tag, FieldKey.TITLE, title);
-        setOrDelete(tag, FieldKey.ARTIST, artist);
-        setOrDelete(tag, FieldKey.ALBUM, album);
-        setOrDelete(tag, FieldKey.ALBUM_ARTIST, albumArtist);
-        setOrDelete(tag, FieldKey.YEAR, year);
-        setOrDelete(tag, FieldKey.TRACK, track);
-        setOrDelete(tag, FieldKey.DISC_NO, disc);
-        setOrDelete(tag, FieldKey.GENRE, genre);
-        setOrDelete(tag, FieldKey.COMPOSER, composer);
-        setOrDelete(tag, FieldKey.LYRICIST, lyricist);
-        setOrDelete(tag, FieldKey.ARRANGER, arranger);
-        setOrDelete(tag, FieldKey.COMMENT, comment);
-        setOrDelete(tag, FieldKey.LYRICS, lyrics);
-        try {
-            if (coverOp == COVER_CHANGED && coverBytes != null && coverBytes.length > 0) {
-                tag.deleteArtworkField();
-                tag.setField(createCoverArtwork(coverBytes));
-            } else if (coverOp == COVER_REMOVED) {
-                tag.deleteArtworkField();
-            }
-        } catch (Throwable ignored) {
-            // 封面字段个别格式不支持时跳过，不阻断文本字段保存
-        }
-    }
-
     /** 尝试解码图片头取宽高（不占内存；失败返回 int[2]={0,0}）。
      *  FLAC 的 PICTURE 块带宽高字段，部分严格工具会显示，顺手补齐 */
     private static int[] imageSizeOf(byte[] jpeg) {
@@ -1386,75 +1258,6 @@ public class TagEditActivity extends AppCompatActivity implements View.OnClickLi
         @Override
         public boolean setImageFromData() {
             return true;
-        }
-    }
-
-    /** 原文件读入临时副本：优先 File 直读（快），失败退 ContentResolver uri 流 */
-    private void copyToTmp(File tmp) throws Exception {
-        InputStream in = null;
-        try {
-            in = new FileInputStream(filePath);
-        } catch (Exception e) {
-            if (fileUri != null && !fileUri.isEmpty()) {
-                in = getContentResolver().openInputStream(Uri.parse(fileUri));
-            }
-        }
-        if (in == null) {
-            throw new Exception("无法读取原文件");
-        }
-        OutputStream out = new FileOutputStream(tmp);
-        byte[] buf = new byte[64 * 1024];
-        int n;
-        try {
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            out.flush();
-        } finally {
-            in.close();
-            out.close();
-        }
-    }
-
-    /** 空值=删字段，有值=覆盖写入 */
-    private void setOrDelete(Tag tag, FieldKey key, String value) {
-        try {
-            if (value == null || value.trim().isEmpty()) {
-                tag.deleteField(key);
-            } else {
-                tag.setField(key, value);
-            }
-        } catch (Throwable ignored) {
-            // 个别格式不支持的字段跳过（如 WAV），不影响其余字段保存
-        }
-    }
-
-    /** MediaStore 行同步：标题/歌手/专辑直接 UPDATE 到媒体库行。
-     *  列表页显示的就是这些列，双写后立即生效，不依赖系统 extractor
-     *  重提取（部分 ROM 对 ID3v2.4+UTF-16 提取失败或根本不重扫导致列表旧值/乱码）。
-     *  返回更新的行数 */
-    private int syncMediaStoreRow(String title, String artist, String album) {
-        if (Build.VERSION.SDK_INT < 29 || fileUri == null || fileUri.isEmpty()) {
-            return -1;
-        }
-        try {
-            android.content.ContentValues cv = new android.content.ContentValues();
-            if (title != null && !title.isEmpty()) {
-                cv.put(android.provider.MediaStore.Audio.Media.TITLE, title);
-            }
-            if (artist != null && !artist.isEmpty()) {
-                cv.put(android.provider.MediaStore.Audio.Media.ARTIST, artist);
-            }
-            if (album != null && !album.isEmpty()) {
-                cv.put(android.provider.MediaStore.Audio.Media.ALBUM, album);
-            }
-            if (cv.size() == 0) {
-                return 0;
-            }
-            return getContentResolver().update(Uri.parse(fileUri), cv, null, null);
-        } catch (Throwable t) {
-            Log.d("TagEdit", "mediaStore sync failed: " + t);
-            return -2;
         }
     }
 

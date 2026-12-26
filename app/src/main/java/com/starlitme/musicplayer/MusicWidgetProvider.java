@@ -57,6 +57,37 @@ public class MusicWidgetProvider extends AppWidgetProvider {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static MusicService pendingService;
 
+    /**
+     * 圆角缩略图缓存：**同一张封面只裁一次**。
+     *
+     * 为什么需要：pushRendered 在每次状态变化时都会走一遍 roundThumb——
+     * 而切歌/播停/点红心都会触发推送，其中**只有切歌会换封面**。
+     * 原实现每次都要 方裁 → 缩放 → 建 384² ARGB 位图（≈590KB）→ Canvas 裁剪，
+     * 而这些重复工作产生的位图内容完全相同。
+     *
+     * 缓存键用封面对象本身（IdentityHashMap 语义）：MusicService 对同一首歌
+     * 返回的是同一个 Bitmap 引用，换歌即换引用，所以引用相等就是"封面没变"。
+     * 持有的是**裁剪后的小图**（384²），不是原图，内存可控；换歌时旧条目被替换。
+     */
+    private static Bitmap cachedSrc;      // 缓存对应的原封面（引用比较）
+    private static Bitmap cachedThumb;    // 缓存结果
+
+    /** 带缓存的圆角缩略图：原封面引用未变则直接复用上次结果 */
+    private static synchronized Bitmap roundThumbCached(Bitmap src) {
+        if (src == null) {
+            cachedSrc = null;
+            cachedThumb = null;
+            return null;
+        }
+        if (src == cachedSrc && cachedThumb != null && !cachedThumb.isRecycled()) {
+            return cachedThumb;
+        }
+        Bitmap out = roundThumb(src);
+        cachedSrc = src;
+        cachedThumb = out;
+        return out;
+    }
+
     /** Service 状态变化时调用（主线程）：合并抖动后全量推当前状态 */
     public static void pushFrom(MusicService service) {
         if (service == null) {
@@ -87,7 +118,8 @@ public class MusicWidgetProvider extends AppWidgetProvider {
             }
             LocalMusicBean bean = s.getCurrentTrack();
             boolean playing = s.isUiPlaying();
-            Bitmap cover = roundThumb(s.getCurrentCover());
+            // 走缓存版：同一张封面（同引用）不重复裁剪
+            Bitmap cover = roundThumbCached(s.getCurrentCover());
             if (bean == null) {
                 pushRendered(s, s.getString(R.string.widget_empty_title),
                         s.getString(R.string.widget_empty_singer), null,

@@ -19,7 +19,11 @@
 
     <!-- 上区：高度锁 88dp（缩封面前的高度），保证按钮行等下方元素位置不动。
          封面 70dp 沉底 + marginLeft 18dp：18+70 = 88，右缘与原 88dp 封面
-         完全重合 → 右下角锚定原位；文字列起点（封面右缘 + 14dp）也随之不动 -->
+         完全重合 → 右下角锚定原位；文字列起点（封面右缘 + 14dp）也随之不动。
+         文字列竖向不能再用居中：封面底对齐后占 18~88dp，居中会把它压到
+         27~72dp，导致标题落在封面偏上、歌手正压在封面中下部，看起来"飘"
+         在封面中间。改为 gravity=top + marginTop 18dp，让文字块顶端与封面
+         顶端齐平，两者成一个整体块。 -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="88dp"
@@ -40,6 +44,8 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginLeft="14dp"
+                android:layout_marginTop="18dp"
+                android:layout_gravity="top"
                 android:orientation="vertical">
 
             <TextView

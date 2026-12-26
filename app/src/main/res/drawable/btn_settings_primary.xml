@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置页主操作按钮（重新扫描）：品牌红实底 + 8dp 圆角。
+     原为裸色值背景（直角），与页面里其他圆角元素风格不一致 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="@color/neteas_red"/>
+    <corners android:radius="8dp"/>
+</shape>

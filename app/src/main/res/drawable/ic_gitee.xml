@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gitee 标志（Simple Icons 官方路径，CC0/开源图标集；
+     https://api.iconify.design/simple-icons/gitee.svg）。
+     与原版一致用 fill-rule=evenodd：标志内部的白色缺口靠偶奇填充规则
+     挖出，去掉该属性会变成实心红块。
+     fill 默认 #FFFFFFFF，实际着色由布局里的 android:tint 决定 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.78.796-1.78 1.778v5.63c0 .327.264.593.592.593h5.927c.983 0 1.779-.796 1.779-1.778v-1.777h-5.63a.591.591 0 0 1-.592-.593v-1.482a.594.594 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.852a4.44 4.44 0 0 1-4.444 4.444H9.777a4.44 4.44 0 0 1-4.444-4.444v-5.926a4.44 4.44 0 0 1 4.444-4.445zm0 0h-.016.016z"/>
+</vector>

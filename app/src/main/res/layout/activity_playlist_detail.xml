@@ -69,6 +69,24 @@
                         android:id="@+id/pldetail_count"
                         android:textSize="13sp"
                         android:textColor="@color/grey_light"/>
+
+                <!-- 排序入口：点一下进入「拖动排序」态（行尾出现把手、三点隐藏），
+                     再点一下保存并退出。用拖动把手图标做按钮，语义直白 -->
+                <FrameLayout
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:id="@+id/pldetail_reorder">
+
+                    <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:src="@drawable/ic_drag_handle"
+                            android:tint="@color/white"
+                            android:contentDescription="@null"/>
+                </FrameLayout>
             </LinearLayout>
 
             <!-- 多选态（默认隐藏；长按曲目进入，批量移出歌单）：

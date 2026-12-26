@@ -247,6 +247,8 @@ public class NowPlayingActivity extends AppCompatActivity
         playIv = findViewById(R.id.now_playing_iv_play);
         coverIv = findViewById(R.id.now_playing_cover);
         discView = findViewById(R.id.now_playing_disc);
+        // 旋转中的大唱片同样加硬件层缓存（276dp，每帧重绘比迷你黑胶更贵）
+        MiniBarUtil.cacheForRotation(discView);
         seekBar = findViewById(R.id.now_playing_seek);
         discAreaView = findViewById(R.id.now_playing_disc_area);
         lrcView = findViewById(R.id.now_playing_lrc);
@@ -1146,6 +1148,8 @@ public class NowPlayingActivity extends AppCompatActivity
         if (cover != null) {
             lastCover = cover;
             coverIv.setImageBitmap(cover);
+            // 大唱片有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
+            MiniBarUtil.refreshLayer(discView);
             // 三皮肤封面同步：QA 大图 / 沉浸式头部方形封面
             qaCoverIv.setImageBitmap(cover);
             immCoverIv.setImageBitmap(cover);

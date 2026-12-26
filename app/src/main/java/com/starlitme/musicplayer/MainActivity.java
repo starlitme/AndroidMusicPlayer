@@ -10,9 +10,12 @@ import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
+import android.util.Log;
 import android.os.IBinder;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -59,6 +62,8 @@ public class MainActivity extends AppCompatActivity
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2;
     /** 片库：视频读取运行时权限（Android 13+ READ_MEDIA_VIDEO，旧版读存储） */
     private static final int REQUEST_VIDEO_PERMISSION = 3;
+    /** 批量匹配标签：从系统设置页返回后继续（授权成功则直接开跑） */
+    private static final int REQ_BATCH_ALL_FILES = 4;
 
     /** 主页三分页：曲库（默认）/ 歌单 / 片库（视频页开关控制可见性） */
     private static final int PAGE_HOME = 0;
@@ -71,6 +76,7 @@ public class MainActivity extends AppCompatActivity
     private ImageView playIv, nextIv, qualityIv, miniPlaylistIv;
     private ShapeableImageView miniCoverIv;
     private View miniBar, miniVinyl, titleNormal, titleSearch, titleSelect;
+    private ObjectAnimator miniSpin;
     private TextView selectCountTv;
     /** 多选工具条全选勾选框（与列表行勾选框同款视觉，画态见 paintSelectAllBox） */
     private ImageView selectAllIv;
@@ -90,7 +96,6 @@ public class MainActivity extends AppCompatActivity
     private int browsingFromTab = -1;
 
     /** 迷你黑胶匀速旋转（暂停不丢角度） */
-    private ObjectAnimator miniSpin;
 
     /** ======== 歌单区 ======== */
     /** 主页/歌单页切换态（false=主页内容区，true=歌单内容区；底部导航与迷你栏不动） */
@@ -398,6 +403,8 @@ public class MainActivity extends AppCompatActivity
         miniBar = findViewById(R.id.local_music_floating_bar).findViewById(R.id.mini_bar);
         miniCoverIv = findViewById(R.id.mini_bar_cover);
         miniVinyl = findViewById(R.id.mini_bar_vinyl);
+        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
+        MiniBarUtil.cacheForRotation(miniVinyl);
         miniSpin = ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
         miniSpin.setDuration(10000);
         miniSpin.setInterpolator(new LinearInterpolator());
@@ -590,6 +597,12 @@ public class MainActivity extends AppCompatActivity
             @Override
             public void onClick(View v) {
                 batchAddSelectedToPlaylist();
+            }
+        });
+        findViewById(R.id.local_music_select_match).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                batchMatchSelectedTags();
             }
         });
         findViewById(R.id.local_music_select_cancel).setOnClickListener(new View.OnClickListener() {
@@ -871,6 +884,20 @@ public class MainActivity extends AppCompatActivity
                 paintSelectAllBox(selectAllIv, adapter.isAllSelected());
             }
         }
+        updateMatchButtonVisibility();
+    }
+
+    /** 批量匹配入口跟随「音乐标签」开关：关了就不该出现这个按钮
+     *  （与单曲三点菜单里「音乐标签」同一开关、同一默认值 false）。
+     *  放在 updateSelectCount 里刷新，进入多选与勾选变化时都会重新判定一次。 */
+    private void updateMatchButtonVisibility() {
+        View btn = findViewById(R.id.local_music_select_match);
+        if (btn == null) {
+            return;
+        }
+        boolean on = getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false);
+        btn.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     /** 多选工具条全选勾选框画态（与列表行勾选圈同款：全选=红底白勾、
@@ -919,6 +946,274 @@ public class MainActivity extends AppCompatActivity
                 exitSelectMode();
             }
         });
+    }
+
+    // ==================== 多选批量匹配标签 ====================
+
+    /**
+     * 批量在线匹配标签：对已选每首取评分最高的候选，补齐歌词/封面后写入文件，
+     * 并同步媒体库行。流程=权限预检 → 确认 → 进度（可取消）→ 结果汇总。
+     *
+     * 为什么必须先要「所有文件访问」：Android 11+ 无该权限时每次写文件都会弹
+     * 一次系统确认框（Android 10 更是一首一次），批量几十首会变成几十次弹框。
+     * 所以这里先引导一次性授权，未授权就不开始。
+     */
+    private void batchMatchSelectedTags() {
+        if (adapter == null || !adapter.isSelectMode() || musicService == null) {
+            return;
+        }
+        // 入口已在多选工具条隐藏；这里再挡一次，保证关掉开关后动作也进不来
+        if (!getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(MusicService.KEY_TAG_EDIT_ENABLED, false)) {
+            return;
+        }
+        java.util.Set<Integer> sel = adapter.getSelectedSet();
+        if (sel.isEmpty()) {
+            Toast.makeText(this, "还没有选中歌曲", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<LocalMusicBean> lib = musicService.getMusicList();
+        List<BatchTagMatcher.Track> tracks = new java.util.ArrayList<>();
+        for (Integer realPos : sel) {
+            if (realPos != null && realPos >= 0 && realPos < lib.size()) {
+                LocalMusicBean b = lib.get(realPos);
+                String path = b.getPath();
+                if (path == null || path.isEmpty()) {
+                    continue;   // 没有真实路径的条目无法写标签，跳过
+                }
+                tracks.add(new BatchTagMatcher.Track(path, b.getUri(), b.getSong(),
+                        b.getSinger(), b.getAlbum(), parseDurationSec(b.getDuration())));
+            }
+        }
+        if (tracks.isEmpty()) {
+            Toast.makeText(this, "选中的歌曲没有可写入的文件路径", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (OnlineTagApi.enabledSourceCount(this) == 0) {
+            Toast.makeText(this, "未启用任何匹配源，请到设置开启", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            showAllFilesPermissionDialog(true);
+            return;
+        }
+        showBatchMatchConfirm(tracks);
+    }
+
+    /** 「所有文件访问」引导弹窗；batch=true 时说明批量场景（授权后自动继续） */
+    private void showAllFilesPermissionDialog(final boolean batch) {
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("需要所有文件访问权限")
+                .setMessage(batch
+                        ? "批量匹配标签需要写入音频文件本身。请允许《" + getString(R.string.app_name)
+                        + "》管理所有文件（只需授权一次），否则每首歌都会弹一次系统确认框。"
+                        : "修改标签需要写入音频文件本身，请允许管理所有文件。")
+                .setPositiveButton("去授权", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        try {
+                            startActivityForResult(new Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:" + getPackageName())), REQ_BATCH_ALL_FILES);
+                        } catch (Exception e) {
+                            // 个别 ROM 无应用直达页：退全量列表页
+                            startActivityForResult(new Intent(
+                                    android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                    REQ_BATCH_ALL_FILES);
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
+    /** 批量匹配确认：说明将写入的内容与不可撤销性 */
+    private void showBatchMatchConfirm(final List<BatchTagMatcher.Track> tracks) {
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("批量匹配标签")
+                .setMessage("将对已选的 " + tracks.size() + " 首：\n"
+                        + "· 各取评分最高的匹配结果\n"
+                        + "· 写入 歌名/歌手/专辑/年份/音轨/碟片/流派\n"
+                        + "· 补齐 歌词 + 封面\n\n"
+                        + "标签写入文件后不可撤销（只能再次匹配改回），确定继续？")
+                .setPositiveButton("开始匹配", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        runBatchMatch(tracks);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show());
+    }
+
+    /** 执行批量匹配：进度框（可取消）→ 结果汇总 */
+    private void runBatchMatch(final List<BatchTagMatcher.Track> tracks) {
+        final AlertDialog progress = new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("批量匹配标签")
+                .setMessage("准备中…")
+                .setNegativeButton("取消", null)
+                .setCancelable(true)
+                .show();
+        progress.setCanceledOnTouchOutside(false);
+        final BatchTagMatcher matcher = new BatchTagMatcher(this);
+        final boolean[] cancelled = {false};
+        progress.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                // 只在用户主动取消时中断（正常结束时我们自己 dismiss，也要走这里保护）
+                if (!matcher.isCancelled()) {
+                    cancelled[0] = true;
+                    matcher.cancel();
+                }
+            }
+        });
+
+        matcher.run(tracks, new BatchTagMatcher.Listener() {
+            @Override
+            public void onProgress(final int index, final int total, final BatchTagMatcher.Track track) {
+                if (isFinishing() || isDestroyed() || !progress.isShowing()) {
+                    return;
+                }
+                progress.setMessage("正在匹配 " + index + "/" + total + "\n"
+                        + (track.title == null ? "" : track.title)
+                        + (track.artist == null || track.artist.isEmpty() ? "" : " - " + track.artist));
+            }
+
+            @Override
+            public void onOne(BatchTagMatcher.Result result) {
+                // 逐首结果不弹提示（几十首会刷屏），只在汇总里体现
+            }
+
+            @Override
+            public void onFinished(final List<BatchTagMatcher.Result> results, final boolean wasCancelled) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                try {
+                    progress.dismiss();
+                } catch (Throwable ignored) {
+                }
+                showBatchMatchSummary(results, wasCancelled);
+            }
+        });
+    }
+
+    /** 批量结果汇总：成功/失败计数 + 最多 5 条失败原因 */
+    private void showBatchMatchSummary(List<BatchTagMatcher.Result> results, boolean cancelled) {
+        int ok = 0, fail = 0, lyrics = 0, covers = 0;
+        StringBuilder failDetail = new StringBuilder();
+        for (BatchTagMatcher.Result r : results) {
+            if (r.ok) {
+                ok++;
+                if (r.gotLyrics) {
+                    lyrics++;
+                }
+                if (r.gotCover) {
+                    covers++;
+                }
+                // 把写入结果回填内存列表：列表的歌手/专辑取自 MediaStore 列，
+                // 而 Android 10+ 不会因为文件被改写就重新提取这些列，所以只能
+                // 由写入方同步过来，否则界面永远显示旧标签
+                if (musicService != null && r.track != null) {
+                    musicService.applyMatchedTags(r.track.uri != null && !r.track.uri.isEmpty()
+                                    ? r.track.uri : r.track.path,
+                            r.writtenTitle, r.writtenArtist, r.writtenAlbum);
+                }
+            } else {
+                fail++;
+                if (fail <= 5) {
+                    failDetail.append("\n· ")
+                            .append(r.track.title == null ? "(未命名)" : r.track.title)
+                            .append("：")
+                            .append(r.failReason == null ? "未知原因" : r.failReason);
+                }
+            }
+        }
+        StringBuilder msg = new StringBuilder();
+        if (cancelled) {
+            msg.append("已取消（只处理了部分）。\n\n");
+        }
+        msg.append("成功 ").append(ok).append(" 首");
+        if (fail > 0) {
+            msg.append(" · 失败 ").append(fail).append(" 首");
+        }
+        if (ok > 0) {
+            msg.append("\n其中 歌词 ").append(lyrics).append(" 首、封面 ")
+                    .append(covers).append(" 首");
+        }
+        if (failDetail.length() > 0) {
+            msg.append("\n\n失败明细：").append(failDetail);
+            if (fail > 5) {
+                msg.append("\n…其余 ").append(fail - 5).append(" 首省略");
+            }
+        }
+        DialogDim.attach(this, new AlertDialog.Builder(this,
+                R.style.ThemeOverlay_MusicPlayer_AlertDialog)
+                .setTitle("批量匹配完成")
+                .setMessage(msg.toString())
+                .setPositiveButton("确认", null)
+                .show());
+        if (ok > 0) {
+            // 关键：与单曲保存同一套收尾——让媒体扫描器重新处理这些文件，
+            // 再让服务重扫列表。
+            // 为什么必须重扫：列表的歌名/歌手/专辑取自 MediaStore 的列，而
+            // Android 10+ 的 MediaStore 不会因为文件被直接改写就更新这些列
+            //（实测授权 MANAGE_EXTERNAL_STORAGE 后 UPDATE 仍返回 0 行）。
+            // 只有走系统扫描，MediaStore 才重新按 ID3 提取元数据；单曲编辑
+            // 一直是对的，正是因为它保存后调了 scanFile + musicService.rescan()。
+            rescanWrittenFiles(results, 2500);
+            exitSelectMode();
+        }
+    }
+
+    /** 批量写入后：逐个触发媒体扫描，随后让服务重扫列表（与单曲保存同款收尾）。
+     *  delayMs 给系统扫描留出处理时间——扫描是异步的，立刻 rescan 会读到旧列。 */
+    private void rescanWrittenFiles(List<BatchTagMatcher.Result> results, final long delayMs) {
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        int scanned = 0;
+        for (BatchTagMatcher.Result r : results) {
+            if (!r.ok || r.track == null || r.track.path == null || r.track.path.isEmpty()) {
+                continue;
+            }
+            try {
+                MediaScannerConnection.scanFile(getApplicationContext(),
+                        new String[]{r.track.path}, null, null);
+                scanned++;
+            } catch (Throwable t) {
+                Log.d("BatchTag", "scanFile failed: " + t);
+            }
+        }
+        Log.d("BatchTag", "batch scan triggered for " + scanned + " files");
+        h.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed() || musicService == null) {
+                    return;
+                }
+                musicService.rescan();
+                Log.d("BatchTag", "service rescan after batch done");
+            }
+        }, delayMs);
+    }
+
+    /** "03:57" → 237（评分用的本地时长，解析失败返回 0） */
+    private static int parseDurationSec(String duration) {
+        if (duration == null) {
+            return 0;
+        }
+        String[] parts = duration.trim().split(":");
+        try {
+            int sec = 0;
+            for (String p : parts) {
+                sec = sec * 60 + Integer.parseInt(p.trim());
+            }
+            return sec;
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     /** 统计文字：过滤时显示命中数，否则显示总数 */
@@ -1010,7 +1305,7 @@ public class MainActivity extends AppCompatActivity
         if (adapter != null) {
             adapter.setPlaying(playing);
         }
-        // 迷你黑胶：播放旋转/暂停保持角度
+        // 迷你黑胶：播放旋转 / 暂停保持角度
         if (playing) {
             if (miniSpin.isStarted()) {
                 miniSpin.resume();
@@ -1597,6 +1892,8 @@ public class MainActivity extends AppCompatActivity
             // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
             miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
         }
+        // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
+        MiniBarUtil.refreshLayer(miniVinyl);
     }
 
     // ==================== 歌单区（同页切换） ====================
@@ -2243,6 +2540,17 @@ public class MainActivity extends AppCompatActivity
             }
             pendingTreeExport = null;
             pendingTreeExportFmt = null;
+            return;
+        }
+        // 批量匹配标签：从「所有文件访问」设置页回来——已授权则直接开跑，
+        // 未授权则重走一遍提示（选中态仍在，用户可再决定）
+        if (requestCode == REQ_BATCH_ALL_FILES) {
+            if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+                batchMatchSelectedTags();
+            } else {
+                Toast.makeText(this, "未获得所有文件访问权限，无法批量写入标签",
+                        Toast.LENGTH_LONG).show();
+            }
             return;
         }
     }

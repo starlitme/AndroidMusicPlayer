@@ -400,8 +400,7 @@ public final class OnlineTagApi {
     }
 
     /** MusicBrainz 官方要求的自报 UA（App 名/版本 + 联系方式） */
-    static final String MB_UA =
-            "AndroidMusicPlayer/1.0 (https://github.com/starlitme/AndroidMusicPlayer)";
+    static final String MB_UA = AppInfo.USER_AGENT;
 
     // ==================== 各源解析（纯静态，单测覆盖） ====================
 
