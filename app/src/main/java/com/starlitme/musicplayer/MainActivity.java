@@ -134,6 +134,9 @@ public class MainActivity extends AppCompatActivity
             };
 
     private LocalMusicAdapter adapter;
+    /** 已应用到列表的曲库版本（-1=尚未同步）。服务重扫/重建后版本自增，
+     *  与 adapter 的数据源引用一起决定"要不要重建列表"（见 syncMusicList） */
+    private int syncedListVersion = -1;
     private MusicService musicService;
     private boolean bound = false;
 
@@ -180,10 +183,10 @@ public class MainActivity extends AppCompatActivity
                 musicRv.setLayoutManager(
                         new LinearLayoutManager(MainActivity.this, LinearLayoutManager.VERTICAL, false));
                 restoreSortPref(); // 首建：回读持久化排序偏好
-            } else {
-                // Activity 重建（如深浅色切换）后刷新数据（含过滤态安全重建）
-                adapter.onDataSetChanged();
             }
+            // 每次连上都把列表对齐到服务当前曲库（Activity 重建、服务实例被
+            // 回收重建后换了列表对象、后台重扫过——三种情况一并兜住）
+            syncMusicList(true);
             musicService.ensureMusicLoaded();
             refreshUiFromService();
             playPendingIfReady();
@@ -207,8 +210,13 @@ public class MainActivity extends AppCompatActivity
         setupBackHandling();
         // 记录文件管理器等外部"打开方式"传入的音频文件（解析后等列表加载完再播）
         resolveOpenIntent(getIntent());
-        // 启动服务使其独立于 Activity 生命周期运行，随后绑定获取控制接口
+        // 启动服务使其独立于 Activity 生命周期运行，随后绑定获取控制接口。
+        // bound 必须在绑的同时就置位：否则 onStart 的 !bound 分支会再绑一次
+        // （同一 ServiceConnection 重复绑定），绑定/解绑次数不对等——onStop
+        // 只解绑一次，多出来的绑定会留在 AMS 的 ServiceRecord 里，服务即使
+        // stopSelf 也被判为"仍有绑定客户端"而迟迟不销毁（退后台降级不及时）
         startService(new Intent(this, MusicService.class));
+        bound = true;
         bindService(new Intent(this, MusicService.class), connection, Context.BIND_AUTO_CREATE);
     }
 
@@ -216,7 +224,8 @@ public class MainActivity extends AppCompatActivity
     protected void onStart() {
         super.onStart();
         if (!bound) {
-            // 服务重启兑底（挂后台被系统杀后再回前台）：重绑前必须先 startService
+            // 退后台回来重绑（onStop 已解绑）/服务重启兑底（挂后台被系统杀后再
+            // 回前台）：重绑前必须先 startService
             // ——绑定重建的服务只有拿到 started 身份，退后台 unbind 后才能靠
             // started+前台态存活；bound-only 服务最后一个绑定断开即销毁
             //（前台态也保不住，“退后台立刻停播”的根源）
@@ -232,6 +241,9 @@ public class MainActivity extends AppCompatActivity
             musicService.addUiListener(this);
             refreshUiFromService();
         }
+        // 首启走到这里：bound=true（onCreate 刚绑）且 musicService==null
+        // （回调未到）——三个分支都不进，等 onServiceConnected 完成初始化，
+        // 这里不再重复绑定
     }
 
     @Override
@@ -1321,14 +1333,42 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onListLoaded() {
-        if (adapter != null) {
-            adapter.onDataSetChanged(); // 列表源变动（含过滤态）后安全重建
+        // 服务主动通知（首载/重扫/标签回填）：无条件重建列表（含分组页）
+        syncMusicList(true);
+        updateCountText();
+    }
+
+    /**
+     * 把歌曲列表适配器对齐到服务当前曲库（本页唯一的"列表刷新"入口）。
+     *
+     * 两个必须自己兜住的场景——本页收不到 onListLoaded：
+     *  ① 服务实例被回收重建（通知栏"关闭"→ stopSelf、进程被系统清理后重开）
+     *     → getMusicList() 是**新列表对象**，适配器还指着死实例的旧表：这时
+     *     只调 notifyDataSetChanged 永远刷不出新数据，表现为"计数会变（计数
+     *     现取服务实时列表）、单曲列表不动"；
+     *  ② 本页不在场时服务重扫（设置页重扫期间本页已 onStop 注销监听）
+     *     → 列表内容变了但回调没人接，靠曲库版本号发现。
+     *
+     * @param force true=无条件重建（服务刚通知或刚连上）；false=仅在数据源
+     *              引用或版本变了时重建，避免每次回前台都全量刷新（滚动位置、
+     *              行动画被无谓打断）
+     */
+    private void syncMusicList(boolean force) {
+        if (adapter == null || musicService == null) {
+            return; // 未连上服务/适配器未建：连上时 onServiceConnected 会再来一次
         }
-        // 分组页显示中：数据源已变（重扫/过滤后增删曲目），重建分组列表
+        List<LocalMusicBean> live = musicService.getMusicList();
+        int version = musicService.getMusicListVersion();
+        if (!force && adapter.getDatas() == live && syncedListVersion == version) {
+            return;
+        }
+        syncedListVersion = version;
+        // setDatas = 换数据源引用 + 重建展示序（分组∩过滤∩排序）+ notifyDataSetChanged
+        adapter.setDatas(live);
+        // 分组页（歌手/专辑/文件夹）显示中：分组数据也是从曲库现算的，一并重建
         if (currentTab != 0) {
             renderTab();
         }
-        updateCountText();
     }
 
     /** 行尾三点菜单：下一首播放 / 添加至播放列表（后续功能在此扩展）。
@@ -1843,7 +1883,9 @@ public class MainActivity extends AppCompatActivity
             }
         }
         // 关键：后台重扫/Activity 重建时监听器不在场，收不到 onListLoaded，
-        // 重绑路径必须补刷新歌曲计数（否则数字停留在旧值或为空）
+        // 重绑路径必须自己比对曲库版本把列表与计数一起补刷新。旧实现只补了
+        // 计数——数字会变、单曲列表停在旧数据（用户可见的"列表不刷新"）
+        syncMusicList(false);
         updateCountText();
         if (musicRv != null && adapter == null) {
             // 保险：onServiceConnected 里 adapter 一般已建好，此处兜底极端时序

@@ -14,13 +14,18 @@
     android:paddingLeft="20dp"
     android:paddingRight="8dp">
 
-    <!-- 序号：与主页列表一致（15sp、宽度收一点让长序号也不挤标题） -->
+    <!-- 序号：与主页列表一致（15sp）。宽度自适应——minWidth 22dp 保住
+         1~2 位数的原有横向对齐，3 位数以上（100+ 首）自动加宽；
+         singleLine 兜底：任何字号/位数都不换行（原来固定 22dp 时
+         三位数会被折成两行）。歌名区是 weight=1，加宽只会轻微挤标题 -->
     <TextView
         android:id="@+id/queue_num"
-        android:layout_width="22dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minWidth="22dp"
         android:gravity="center"
         android:textSize="15sp"
+        android:singleLine="true"
         android:includeFontPadding="false"/>
 
     <!-- 歌名 + 歌手：占满剩余宽度，两行都省略号收尾 -->

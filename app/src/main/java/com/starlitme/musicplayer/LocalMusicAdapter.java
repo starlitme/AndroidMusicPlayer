@@ -221,6 +221,12 @@ public class LocalMusicAdapter extends RecyclerView.Adapter<LocalMusicAdapter.Lo
         notifyDataSetChanged();
     }
 
+    /** 当前数据源引用：调用方据此判断"适配器是否还指着服务的实时曲库"
+     *  （服务实例被回收重建后是新列表对象，只 notifyDataSetChanged 刷不出来） */
+    public List<LocalMusicBean> getDatas() {
+        return mDatas;
+    }
+
     /** 展示行号 → musicList 真实索引（播放全部等入口用） */
     public int getRealPosition(int displayPos) {
         if (displayPos < 0) {

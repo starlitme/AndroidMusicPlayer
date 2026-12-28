@@ -355,6 +355,12 @@ public class MusicService extends MediaSessionService {
     /** 拔耳机/断蓝牙自动暂停 */
     private BroadcastReceiver noisyReceiver;
     private final List<LocalMusicBean> musicList = new ArrayList<>();
+    /** 曲库版本号：每次曲库重建（首载 / 重扫）自增。页面在"监听器不在场"的
+     *  时点（设置页重扫期间主页已 onStop 注销监听、服务实例被 stopSelf 回收
+     *  后重建）拿不到 onListLoaded，只能靠版本号比对判断手上的列表是否旧数据
+     *  （见 MainActivity.syncMusicList）。volatile：服务与页面同进程同主线程，
+     *  仅作跨回调时点的可见性保险 */
+    private volatile int musicListVersion = 0;
     private boolean listLoaded = false;
     /** -1 表示尚未选中任何曲目（musicList 索引，纯 UI 高亮/展示用；
      *  “下一首播放/添加至播放列表”只重排 playQueue，musicList 永远媒体库序） */
@@ -1075,6 +1081,12 @@ public class MusicService extends MediaSessionService {
         return musicList;
     }
 
+    /** 曲库版本（见 musicListVersion 字段注释）：页面回前台/重连时比对，
+     *  版本变了说明曲库重建过，列表要跟着重建（此时往往收不到 onListLoaded） */
+    public int getMusicListVersion() {
+        return musicListVersion;
+    }
+
     /**
      * 批量匹配标签写盘后，把新标签同步进内存列表并刷新界面。
      *
@@ -1236,6 +1248,17 @@ public class MusicService extends MediaSessionService {
     }
 
     private void loadLocalMusicData() {
+        // 版本自增放在 finally：扫出空库（cursor==null 提前 return）也算曲库
+        // 重建过——否则"清库后重扫出 0 首"的页面会一直显示旧列表
+        try {
+            readMusicListFromMediaStore();
+        } finally {
+            musicListVersion++;
+        }
+    }
+
+    /** 实际读取实现（loadLocalMusicData 负责包一层版本自增，勿直接调用） */
+    private void readMusicListFromMediaStore() {
         // 加载本地存储中的音乐 mp3 文件到集合中（按设置的最短时长过滤）
         int minMs = getMinDurationSec() * 1000;
         ContentResolver resolver = getContentResolver();
