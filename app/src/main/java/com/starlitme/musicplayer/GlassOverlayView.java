@@ -147,6 +147,12 @@ public class GlassOverlayView extends View {
     private static final long WARMUP_MS = 900L;
     /** 热身期背景重录间隔（ms）：给列表布局留出时间，避免抓到未就绪的内容 */
     private static final long WARMUP_RECORD_MS = 120L;
+    /**
+     * 显式刷新（{@link #invalidateBackdrop()}：切页/切 Tab/列表重建）后的热身窗口。
+     * 比冷启动热身短：只需覆盖"新页面从 setVisibility 到测量布局完成"的
+     * 一两帧，不必像冷启动那样等整棵列表铺完。
+     */
+    private static final long REFRESH_WARMUP_MS = 400L;
     /** 内容移动中的背景重录间隔（ms）：~30fps 跟随，肉眼察觉不到但省近半开销 */
     private static final long MOTION_RECORD_MS = 33L;
     /**
@@ -350,7 +356,12 @@ public class GlassOverlayView extends View {
 
     /** 内容已经变化（滚动/切歌/列表刷新/主题重设）：立即重录 backdrop 并出帧 */
     public void invalidateBackdrop() {
+        // 切页后真正在滚的往往是另一个列表（片库=video_rv、歌单=playlist_rv），
+        // 而滚动跟随只挂在绑定那一刻找到的那个 RecyclerView 上——不重找，
+        // 新页面的滚动完全不产生运动信号，底纹会一直停在切页那一帧。
+        refreshScrollTarget();
         noteMotion();
+        startWarmup(REFRESH_WARMUP_MS);
         invalidate();
     }
 
@@ -391,8 +402,68 @@ public class GlassOverlayView extends View {
 
     /** 进入热身期：接下来 WARMUP_MS 内持续重绘，直到抓到内容已就位的那一帧 */
     private void startWarmup() {
-        warmupUntil = System.nanoTime() / 1_000_000L + WARMUP_MS;
+        startWarmup(WARMUP_MS);
+    }
+
+    /** 指定时长的热身窗口（ms） */
+    private void startWarmup(long ms) {
+        warmupUntil = System.nanoTime() / 1_000_000L + ms;
         noteMotion();
+    }
+
+    /**
+     * 重找内容层里真正会滚动的子视图。
+     *
+     * 页面容器是互斥显隐的（曲库/歌单/片库各一个 RecyclerView），绑定那一刻
+     * 只能找到当时可见的那个；切页后必须重找并搬走滚动监听，否则：
+     *  - 新页面的滚动不产生运动信号 → 底纹停在上次录制的那一帧（画面与
+     *    手指下的内容对不上，观感上就是"胶囊糊着一块不动的东西"）；
+     *  - 旧页面的滚动监听留在已经 GONE 的列表上，白跑。
+     */
+    private void refreshScrollTarget() {
+        if (contentView == null || !isAttachedToWindow()) {
+            return;
+        }
+        View found = findScrollable(contentView);
+        if (found == scrollTarget) {
+            return;
+        }
+        if (scrollTarget != null) {
+            scrollTarget.setOnScrollChangeListener(null);
+        }
+        scrollTarget = found;
+        lastScrollOffset = Integer.MIN_VALUE;
+        if (scrollTarget != null) {
+            scrollTarget.setOnScrollChangeListener(scrollListener);
+        }
+    }
+
+    /**
+     * 内容层是否已经布局出可画的东西。
+     *
+     * 切页那一帧新容器刚从 GONE 变 VISIBLE：还没测量布局（宽高为 0），
+     * 这帧录出来的底纹等于只有 {@code drawColor(backdropColor)} 垫的页面底色，
+     * 胶囊就变成一块死黑的平面；而且底纹有 1.2s 缓存有效期、又没有运动信号，
+     * 这一帧往往会一直留着——"切 TAB 后迷你栏/TAB 栏变黑"的成因。
+     * 未就绪时宁可不录，沿用上一份底纹，等热身期下一轮再录。
+     */
+    private boolean contentReady() {
+        View root = contentView;
+        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) {
+            return false;
+        }
+        if (!(root instanceof ViewGroup)) {
+            return true;
+        }
+        ViewGroup group = (ViewGroup) root;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child != null && child.getVisibility() == VISIBLE
+                    && child.getWidth() > 0 && child.getHeight() > 0) {
+                return true; // 当前显示的那个页面容器已布局
+            }
+        }
+        return false;
     }
 
     /** 记录「内容刚刚动过」：玻璃据此决定要不要继续逐帧重录 */
@@ -521,7 +592,10 @@ public class GlassOverlayView extends View {
         // 无关，是重放列表绘制操作的成本。
         long minInterval = warming ? WARMUP_RECORD_MS
                 : (isMoving() ? MOTION_RECORD_MS : BACKDROP_MAX_AGE_MS);
-        boolean record = lastRecordAt == 0L || age >= minInterval;
+        // 内容没就绪（切页后新容器尚未测量布局）就不录：那一帧只能录到页面
+        // 底色，胶囊会变成一块死黑（见 contentReady 注释）
+        boolean ready = contentReady();
+        boolean record = ready && (lastRecordAt == 0L || age >= minInterval);
         if (record) {
             lastRecordAt = now;
         }

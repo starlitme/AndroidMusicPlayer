@@ -185,8 +185,10 @@ public class MainActivity extends AppCompatActivity
                 restoreSortPref(); // 首建：回读持久化排序偏好
             }
             // 每次连上都把列表对齐到服务当前曲库（Activity 重建、服务实例被
-            // 回收重建后换了列表对象、后台重扫过——三种情况一并兜住）
-            syncMusicList(true);
+            // 回收重建后换了列表对象、后台重扫过——三种情况一并兜住）。
+            // 传 false：这些情况都由"数据源引用/版本变了"判定触发；数据没变
+            // 就什么都不做，从子页面返回时列表位置与分组适配器原样保留
+            syncMusicList(false);
             musicService.ensureMusicLoaded();
             refreshUiFromService();
             playPendingIfReady();
@@ -1349,9 +1351,10 @@ public class MainActivity extends AppCompatActivity
      *  ② 本页不在场时服务重扫（设置页重扫期间本页已 onStop 注销监听）
      *     → 列表内容变了但回调没人接，靠曲库版本号发现。
      *
-     * @param force true=无条件重建（服务刚通知或刚连上）；false=仅在数据源
-     *              引用或版本变了时重建，避免每次回前台都全量刷新（滚动位置、
-     *              行动画被无谓打断）
+     * @param force true=服务主动通知（首载/重扫/标签回填）：连分组一起重建；
+     *              false=重连/回前台补同步：只在数据源引用或版本真的变了时才动
+     *              列表——普通重连（从子页面返回）什么都不做，否则会白刷一次列表、
+     *              甚至换掉分组适配器，把滚动位置打回顶部
      */
     private void syncMusicList(boolean force) {
         if (adapter == null || musicService == null) {
@@ -1359,13 +1362,20 @@ public class MainActivity extends AppCompatActivity
         }
         List<LocalMusicBean> live = musicService.getMusicList();
         int version = musicService.getMusicListVersion();
-        if (!force && adapter.getDatas() == live && syncedListVersion == version) {
+        boolean sourceChanged = adapter.getDatas() != live || syncedListVersion != version;
+        if (!sourceChanged && !force) {
+            // 数据源引用与版本都没变：连 notify 都不发——滚动位置、行动画零扰动。
+            // 从子页面返回走的就是这条路（onStart→重连→onServiceConnected）
             return;
         }
         syncedListVersion = version;
         // setDatas = 换数据源引用 + 重建展示序（分组∩过滤∩排序）+ notifyDataSetChanged
         adapter.setDatas(live);
-        // 分组页（歌手/专辑/文件夹）显示中：分组数据也是从曲库现算的，一并重建
+        refreshGlass(); // 列表内容变了，胶囊底纹必须重录（否则压在旧画面上）
+        // 分组页（歌手/专辑/文件夹）显示中：曲库/元数据变了，分组要重建。
+        // 只在上面的 "真的变了或服务通知" 分支里做——renderTab 会 new 一个
+        // GroupAdapter 替换给 RecyclerView，滚动位置必然回到顶部（"点进专辑
+        // 看完返回，列表跳回开头"的成因）
         if (currentTab != 0) {
             renderTab();
         }
@@ -1614,9 +1624,41 @@ public class MainActivity extends AppCompatActivity
         if (currentTab == tab && browsingFromTab == -1) {
             return; // 已在该 Tab 顶级态
         }
+        rememberTabScroll(); // 换 adapter 前把当前 Tab 位置存下来，切回去再还原
         currentTab = tab;
         browsingFromTab = -1;
         renderTab();
+        restoreTabScroll(tab);
+    }
+
+    /** 各 Tab 的滚动位置快照（4 = 单曲/歌手/专辑/文件夹）。
+     *  RecyclerView 只有一个，切 Tab 时 adapter 与 LayoutManager 都被换掉，
+     *  列表位置会被清零——所以每个 Tab 的位置自己存、切回来自己还原。
+     *  Parcelable 直接用 LayoutManager.onSaveInstanceState 的产物（位置+偏移） */
+    private final android.os.Parcelable[] tabScrollState = new android.os.Parcelable[4];
+
+    /** 记住当前 Tab 的滚动位置（切 Tab 前调用；列表还没布局时快照为 null，跳过即可） */
+    private void rememberTabScroll() {
+        if (musicRv == null || currentTab < 0 || currentTab >= tabScrollState.length) {
+            return;
+        }
+        RecyclerView.LayoutManager lm = musicRv.getLayoutManager();
+        if (lm != null) {
+            tabScrollState[currentTab] = lm.onSaveInstanceState();
+        }
+    }
+
+    /** 还原目标 Tab 的滚动位置：必须在 adapter/LayoutManager 都换好之后调用，
+     *  LayoutManager 会把快照当 pending state 在下一帧布局时应用（内部会 requestLayout） */
+    private void restoreTabScroll(int tab) {
+        if (musicRv == null || tab < 0 || tab >= tabScrollState.length) {
+            return;
+        }
+        android.os.Parcelable state = tabScrollState[tab];
+        RecyclerView.LayoutManager lm = musicRv.getLayoutManager();
+        if (state != null && lm != null) {
+            lm.onRestoreInstanceState(state);
+        }
     }
 
     /** 无守卫渲染当前 Tab（重扫后数据源变动时刷新）。
@@ -1665,6 +1707,7 @@ public class MainActivity extends AppCompatActivity
         updateTabStyles();
         updateCountText();
         refreshSideIndex();
+        refreshGlass(); // 切 Tab 换 adapter/换分组数据：底纹同样必须重录
     }
 
     /** 各 Tab 独立的 LayoutManager（一个 Tab 一个实例：切 Tab 换 adapter+LayoutManager，
@@ -1964,6 +2007,10 @@ public class MainActivity extends AppCompatActivity
         } else if (pageMode == PAGE_VIDEO) {
             ensureVideoPermissionAndScan();
         }
+        // 换页即换底纹：不显式重录的话，只能指望"内容在动/缓存过期"这类
+        // 间接信号——从片库（背后是空页面，底纹最黑）切回曲库时，胶囊就会
+        // 顶着一块黑底压在列表上
+        refreshGlass();
     }
 
     /** 底部导航高亮（三分页）：当前页 Tab 红+粗体+灰阶胶囊底，其余灰；
@@ -2015,6 +2062,7 @@ public class MainActivity extends AppCompatActivity
         if (!on && pageMode == PAGE_VIDEO) {
             switchPage(PAGE_HOME);
         }
+        refreshGlass(); // 底栏宽度随 Tab 增减而变，胶囊捕获区跟着变
     }
 
     /** 进片库时保证视频读取权限并扫描：
@@ -2133,6 +2181,7 @@ public class MainActivity extends AppCompatActivity
         } else {
             videoEmptyGoVisibility(false);
         }
+        refreshGlass(); // 片库列表/空态切换：底纹跟着重录
     }
 
     private void videoEmptyGoVisibility(boolean show) {
@@ -2237,6 +2286,7 @@ public class MainActivity extends AppCompatActivity
             playlistEmptyView.setVisibility(
                     playlists.isEmpty() ? View.VISIBLE : View.GONE);
         }
+        refreshGlass(); // 歌单页列表重建：底纹跟着重录
     }
 
     /** 新建歌单弹窗 */
