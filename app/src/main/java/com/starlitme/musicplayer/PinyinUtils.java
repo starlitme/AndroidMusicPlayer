@@ -59,4 +59,43 @@ public final class PinyinUtils {
         }
         return '#';
     }
+
+    /**
+     * 取整串的拼音首字母串（小写、只留 a-z）：汉字逐个查表，英文按单词取首字母。
+     * 例："孙燕姿"→"syz"、"一路向北"→"ylxb"、"Celine Dion"→"cd"。
+     * 供搜索框的"拼音首字母"匹配用：输 ylxb 能搜到「一路向北」。
+     */
+    public static String initialsOf(String s) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.trim();
+        if (t.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c >= 'a' && c <= 'z') {
+                // 英文单词：只在词首取（前一个字符不是字母/汉字）
+                if (i == 0 || !isWordChar(t.charAt(i - 1))) {
+                    sb.append(c);
+                }
+            } else {
+                char f = firstLetter(String.valueOf(c));
+                if (f >= 'A' && f <= 'Z') {
+                    sb.append(Character.toLowerCase(f));
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 是否属于"词内字符"（英文字母或汉字）：判断英文单词边界用 */
+    private static boolean isWordChar(char c) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            return true;
+        }
+        return c >= 0x4E00 && c <= 0x9FFF;
+    }
 }

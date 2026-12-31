@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页 ⑤：页尾「数据承诺」（合规上最关键的三条，放最后压轴）。
+     每条一行，运行时按 JSON 的 commitments 数组追加 TextView -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="20dp"
+        android:layout_marginRight="20dp"
+        android:layout_marginTop="24dp"
+        android:layout_marginBottom="8dp"
+        android:orientation="vertical">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+        <View
+                android:layout_width="3dp"
+                android:layout_height="16dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/perm_section_bar"/>
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="9dp"
+                android:text="本应用的数据承诺"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/neteas_red"/>
+    </LinearLayout>
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:id="@+id/perm_commitments"/>
+</LinearLayout>

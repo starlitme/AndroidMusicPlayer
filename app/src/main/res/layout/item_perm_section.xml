@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页 ②：分组标题（「存储与媒体」这类）+ 一句该组的用途概述。
+     左缘一小段品牌红短线，代替常见的竖条分隔，跟本 App 的红色点缀一致 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="20dp"
+        android:layout_marginRight="20dp"
+        android:layout_marginTop="20dp"
+        android:orientation="horizontal">
+
+    <View
+            android:layout_width="3dp"
+            android:layout_height="16dp"
+            android:layout_marginTop="2dp"
+            android:background="@drawable/perm_section_bar"/>
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginLeft="9dp"
+            android:orientation="vertical">
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"
+                android:id="@+id/perm_section_title"/>
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textSize="12sp"
+                android:textColor="@color/grey_light"
+                android:id="@+id/perm_section_sub"/>
+    </LinearLayout>
+</LinearLayout>

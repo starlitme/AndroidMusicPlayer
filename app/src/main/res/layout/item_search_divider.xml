@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索结果各组之间的细灰分割线（1dp + 上下留白）：线在标题之上，
+     起"换段"的视觉分隔；首组不加线（与顶部「播放全部（N 首）」连成一块） -->
+<View xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/search_divider"
+    android:layout_width="match_parent"
+    android:layout_height="1dp"
+    android:layout_marginTop="8dp"
+    android:layout_marginBottom="2dp"
+    android:background="@color/divider"/>

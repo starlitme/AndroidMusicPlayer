@@ -92,6 +92,26 @@
                 android:name=".SettingsActivity"
                 android:exported="false"/>
 
+        <!-- 权限申请与使用情况说明（设置页「关于」区进入的只读长文页） -->
+        <activity
+                android:name=".PermissionsActivity"
+                android:exported="false"/>
+
+        <!-- 设置页拆出的两个配置子页（设置项一多，原先的就地折叠展开已不合适） -->
+        <activity
+                android:name=".TagMatchActivity"
+                android:exported="false"/>
+
+        <activity
+                android:name=".StatusBarLrcActivity"
+                android:exported="false"/>
+
+        <!-- 独立搜索页（曲库/歌单标题栏的搜索图标进入）：adjustResize 让键盘顶起结果列表 -->
+        <activity
+                android:name=".SearchActivity"
+                android:exported="false"
+                android:windowSoftInputMode="adjustResize"/>
+
         <!-- 视频播放页：横竖屏由代码按视频宽高比请求，configChanges 免重建不中断播放；
              exported 接收外部「打开方式」与在线视频流（X 浏览器等）：
              - content/file uri + video/* mime：文件管理器本地视频

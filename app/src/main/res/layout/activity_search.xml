@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 独立搜索页：返回 + 搜索框 + 清除 | 结果列表（分组混排）+ 悬浮迷你播放栏。
+     结果由 SearchEngine 组装、SearchResultsAdapter 渲染；页面本身不持有曲库，
+     曲库从 MusicService 取（绑定后 ensureMusicLoaded 幂等补载）。
+
+     根布局必须是 FrameLayout（原来是 LinearLayout）：迷你栏要像组内页/歌单详情页
+     那样**浮**在列表之上，所以内容列与迷你栏是同一层级的兄弟节点。
+     fitsSystemWindows 保留在**根**上（漏了会顶进状态栏——踩过），
+     它只吃状态栏/导航栏，不影响根自身的布局高度。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/search_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:background="@color/black_light">
+
+    <!-- 内容列：标题栏 + 分割线 + 结果列表（迷你栏浮在它之上）。
+         id 给 Java 侧做「键盘是否弹起」的实测探针用（见 setupMiniBarImeHide） -->
+    <LinearLayout
+        android:id="@+id/search_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 标题栏：56dp，与主页一致 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="13dp"
+            android:paddingRight="16dp"
+            android:background="@color/black_light">
+
+            <!-- 返回：与设置页/播放页同款（24dp ic_player_back + back_icon 染色，
+                 左内距 13dp 对齐） -->
+            <ImageView
+                android:id="@+id/search_back"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/back_icon"
+                android:contentDescription="@null"/>
+
+            <!-- 搜索框：✕ 放在框**内**右侧，且只在有内容时显示（见 SearchActivity 的
+                 文本监听）；输入区右侧留 34dp 给 ✕ 让位 -->
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginLeft="10dp"
+                android:background="@drawable/search_box_bg">
+
+                <EditText
+                    android:id="@+id/search_et"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@null"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="34dp"
+                    android:hint="搜歌名 / 歌手 / 专辑 / 文件夹 / 歌单"
+                    android:textColorHint="@color/grey_light"
+                    android:textColor="@color/white"
+                    android:textSize="15sp"
+                    android:singleLine="true"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"/>
+
+                <ImageView
+                    android:id="@+id/search_clear"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginRight="10dp"
+                    android:src="@drawable/ic_ms_close"
+                    android:tint="@color/grey_light"
+                    android:visibility="gone"
+                    android:contentDescription="清除"/>
+            </FrameLayout>
+
+            <!-- 搜索：提交（收起键盘并重跑一次；列表本身是边输边出） -->
+            <TextView
+                android:id="@+id/search_go"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginLeft="4dp"
+                android:gravity="center"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp"
+                android:text="搜索"
+                android:textSize="15sp"
+                android:textColor="@color/white"
+                android:background="?attr/selectableItemBackground"/>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"/>
+
+        <!-- 结果列表：底 padding 68dp = 迷你栏底距 16 + 胶囊高 52，
+             让最后一行能滚到迷你栏之上（与组内页 group_detail_rv 同一口径） -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/search_rv"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingBottom="68dp"
+            android:clipToPadding="false"
+            android:scrollbars="none"/>
+    </LinearLayout>
+
+    <!-- 液态玻璃真效果覆盖层（API33+）：抓内容层背景→模糊→折射→描边，画在迷你栏胶囊处。
+         层序必须在迷你栏**之下**（先绘制），否则玻璃会盖住胶囊内容——
+         主页/组内页/歌单详情页同为「content → 覆盖层 → 迷你栏」。
+         绑定在 Java 侧 initGlassOverlay()（内容层 = search_content，胶囊 = mini_bar） -->
+    <com.starlitme.musicplayer.GlassOverlayView
+        android:id="@+id/search_glass_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"/>
+
+    <!-- 悬浮迷你播放栏（与主页/组内页/歌单详情页共用 view_floating_mini_bar）：
+         位置与组内列表一致——胶囊贴底 16dp（Java 侧 MiniBarController 设底距）。
+         键盘弹起时由 SearchActivity 隐藏（避让输入区），收起后恢复 -->
+    <include
+        android:id="@+id/search_mini_bar"
+        layout="@layout/view_floating_mini_bar"/>
+</FrameLayout>

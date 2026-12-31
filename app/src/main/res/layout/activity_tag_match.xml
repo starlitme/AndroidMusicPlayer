@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 在线标签匹配（与歌词同源）设置页：从设置页「标签」区进入。
+     源开关行由 Java 按 OnlineTagApi.SOURCE_DEFS 动态生成（放进 perm 式容器），
+     避免为每个源各抄一段一模一样的 XML——加源只需改 SOURCE_DEFS 一行文案 -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:fitsSystemWindows="true"
+        android:background="@color/black_light">
+
+    <!-- 标题栏（与设置页/权限说明页同规格） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/black_light"
+            android:paddingLeft="13dp"
+            android:paddingRight="16dp">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:id="@+id/tagmatch_back"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/back_icon"
+                android:contentDescription="@null"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:text="在线标签匹配"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+    </LinearLayout>
+
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"/>
+
+    <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+            <!-- 操作提示（原折叠区顶部那一行，原样搬来） -->
+            <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="16dp"
+                    android:layout_marginRight="16dp"
+                    android:layout_marginTop="10dp"
+                    android:text="点行可修改源地址，空串恢复默认"
+                    android:textSize="12sp"
+                    android:textColor="@color/grey_light"/>
+
+            <!-- 各源开关行由 Java 追加到这里（id 仍按 settings_*_match_<源id> 规约） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:id="@+id/tagmatch_sources"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

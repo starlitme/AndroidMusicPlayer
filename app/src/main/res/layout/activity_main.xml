@@ -357,17 +357,19 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"/>
 
-                <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:gravity="center_vertical"
+                <!-- 排序：图标按钮（Material Symbols · sort；当前序见菜单红字项，
+                     非默认排序时图标染主题红） -->
+                <ImageView
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginLeft="4dp"
+                        android:layout_marginRight="4dp"
                         android:id="@+id/local_music_btn_sort"
-                        android:text="排序：默认"
-                        android:textSize="13sp"
-                        android:textColor="@color/grey_light"
+                        android:src="@drawable/ic_ms_sort"
+                        android:tint="@color/back_icon"
+                        android:padding="4dp"
                         android:background="?attr/selectableItemBackground"
-                        android:paddingLeft="12dp"
-                        android:paddingRight="12dp"/>
+                        android:contentDescription="排序"/>
             </LinearLayout>
 
             <!-- 音乐列表（含索引条与气泡覆盖层） -->
@@ -426,8 +428,9 @@
                 android:visibility="gone"
                 android:id="@+id/local_music_content_playlist">
 
-            <!-- 歌单标题栏：常态（歌单 | 导入图标 | 新建图标）与多选态（已选 N | 全选 | 导出 | 取消）互斥；
-                 融入页面底色（同曲库标题栏） -->
+            <!-- 歌单标题栏：常态（歌单 | 搜索 | 更多）与多选态（已选 N | 全选 | 导出 | 取消）互斥；
+                 融入页面底色（同曲库标题栏）。paddingRight 必须与曲库标题栏一致（16dp）：
+                 两页的「搜索」都是右数第二个图标，靠同一条内边距才能落点完全相同 -->
             <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
@@ -435,7 +438,7 @@
                     android:gravity="center_vertical"
                     android:background="@color/black_light"
                     android:paddingLeft="16dp"
-                    android:paddingRight="10dp">
+                    android:paddingRight="16dp">
 
                 <!-- 常态 -->
                 <LinearLayout
@@ -454,30 +457,26 @@
                             android:textStyle="bold"
                             android:textColor="@color/white"/>
 
-                    <!-- 导入：开源图标 Pictogrammers MDI import（方框+箭头，
-                         Apache 2.0），方框宽高均衡无超宽问题；padding 4dp：
-                         bbox 20x16/24，视觉宽约 22dp 对齐图标基准 -->
+                    <!-- 搜索：与曲库标题栏同一个搜索态（全局搜索结果） -->
                     <ImageView
                             android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:layout_marginRight="10dp"
-                            android:id="@+id/playlist_import"
-                            android:src="@drawable/ic_mdi_import"
+                            android:id="@+id/playlist_search"
+                            android:src="@drawable/ic_search"
                             android:tint="@color/back_icon"
-                            android:padding="4dp"
-                            android:contentDescription="@null"/>
+                            android:padding="6dp"
+                            android:contentDescription="搜索"/>
 
-                    <!-- 新建：开源图标 Material Symbols add（加号，Apache 2.0）；
-                         padding 2dp：bbox 14x16/24，视觉高约 20dp（实心笔画
-                         视觉重，压一档） -->
+                    <!-- 更多：新建歌单 / 导入歌单 / 排序（排序再弹统一的排序菜单） -->
                     <ImageView
                             android:layout_width="34dp"
                             android:layout_height="34dp"
-                            android:id="@+id/playlist_create"
-                            android:src="@drawable/ic_ms_add"
+                            android:id="@+id/playlist_more"
+                            android:src="@drawable/ic_more_vert"
                             android:tint="@color/back_icon"
-                            android:padding="2dp"
-                            android:contentDescription="@null"/>
+                            android:padding="8dp"
+                            android:contentDescription="更多"/>
                 </LinearLayout>
 
                 <!-- 多选态（默认隐藏；长按歌单行进入，批量导出）：

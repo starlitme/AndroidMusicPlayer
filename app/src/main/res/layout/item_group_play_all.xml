@@ -52,15 +52,17 @@
             android:layout_height="0dp"
             android:layout_weight="1"/>
 
-    <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:text="排序：默认"
-            android:textSize="13sp"
-            android:textColor="@color/grey_light"
+    <!-- 排序：图标按钮（Material Symbols · sort，与歌单页/标题栏排序同款）；
+         当前字段与方向由菜单里的红字项承担，非默认排序时图标染红 -->
+    <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
+            android:src="@drawable/ic_ms_sort"
+            android:tint="@color/back_icon"
+            android:padding="4dp"
             android:background="?attr/selectableItemBackground"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
+            android:contentDescription="排序"
             android:id="@+id/gpa_sort"/>
 </LinearLayout>

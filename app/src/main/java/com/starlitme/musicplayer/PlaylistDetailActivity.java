@@ -88,12 +88,11 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     /** 首曲封面异步加载标记（防重复取色/错位） */
     private String coverLoadingTag;
 
-    private View miniBar;
-    private android.animation.ObjectAnimator miniSpin;
-    private ImageView playIv, qualityIv;
-    private TextView songTv, singerTv, qualityTv;
-    private View miniVinyl;
-    private ImageView miniCoverIv;
+    /** 悬浮迷你播放栏：布局共用 view_floating_mini_bar，绑定逻辑统一在 MiniBarController。
+     *  本页没有底部导航 → 胶囊贴底 16dp（主页避开悬浮导航的 72dp 在此不适用） */
+    private MiniBarController miniBar;
+    /** 迷你栏胶囊距屏底 dp（本页无底部导航） */
+    private static final int MINI_BAR_BOTTOM_PADDING_DP = 16;
 
     /** 列表排序（组内页同款，视图序不写盘）：0=默认(添加顺序) 1=歌名 2=歌手 */
     private int sortField = 0;
@@ -101,8 +100,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     /** 显示顺序表：显示位置 → 条目索引（entries 下标）；排序只动此表不动
      *  存储顺序，退出页面即恢复，与组内页行为一致 */
     private final java.util.ArrayList<Integer> entryOrder = new java.util.ArrayList<>();
-    private TextView sortBtn;       // 卡片首行排序键（ppa_sort）
-    private TextView stickySortTv;  // 吸顶行排序键（pl_sticky_sort）
+    private ImageView sortBtn;       // 卡片首行排序图标（ppa_sort）
+    private ImageView stickySortTv;  // 吸顶行排序图标（pl_sticky_sort）
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -114,23 +113,24 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             musicService.addUiListener(PlaylistDetailActivity.this);
             refreshUi();
             // 迷你栏全量同步：当前曲目/播放态（图标+旋转）/已提取的封面
-            updateMiniBarTrack();
-            onPlaybackChanged(musicService.isPlaying());
-            if (musicService.getCurrentCover() != null) {
-                miniCoverIv.setImageBitmap(musicService.getCurrentCover());
-            }
+            miniBar.bind(musicService);
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
             musicService = null;
             bound = false;
+            // 服务没了：迷你栏按钮的点击目标一并清空，避免点到已死实例
+            miniBar.bind(null);
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 沉浸式窗口：状态栏透明 + 内容铺到状态栏之下，顶部取色渐变直达屏幕物理顶
+        //（与组内页、播放页同一手法，见 setupImmersiveWindow 注释）
+        setupImmersiveWindow();
         // 返回键：条目多选态优先退出（OnBackPressedCallback；targetSdk 33+
         // 预测性返回下废弃的 onBackPressed 不再回调）
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
@@ -175,8 +175,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         countTv.setAlpha(0f);
 
         findViewById(R.id.pldetail_back).setOnClickListener(this);
-        // 拖动排序入口：进入/退出「拖动排序」态（行尾出现把手、三点隐藏）
-        findViewById(R.id.pldetail_reorder).setOnClickListener(this);
+        // 拖动排序入口已改为「长按曲目行」（标题栏那个按钮去掉了）：
+        // 长按进入多选/手动排序合并态，行尾出现把手
         // 多选态工具条：全选/全不选、移出歌单、取消
         findViewById(R.id.pl_select_all).setOnClickListener(this);
         findViewById(R.id.pl_select_remove).setOnClickListener(this);
@@ -287,6 +287,16 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     }
 
     @Override
+    protected void onStop() {
+        // 只暂停黑胶旋转动画，不停服务也不摘监听（本页原来漏了这一钩子，
+        // 后台仍在跑无限循环动画；由 MiniBarController 统一收口）
+        if (miniBar != null) {
+            miniBar.onHostStop();
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (bound) {
             if (musicService != null) {
@@ -295,6 +305,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             unbindService(connection);
             bound = false;
         }
+        // 取消黑胶旋转动画并解绑手势，避免 Animator 持有已销毁 View
+        miniBar.destroy();
         super.onDestroy();
     }
 
@@ -302,7 +314,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     @Override
     public void onTrackChanged(int position) {
-        updateMiniBarTrack();
+        miniBar.onTrackChanged(position);
         // 列表当前行高亮跟随（匹配到的条目才高亮）
         if (rv.getAdapter() != null) {
             rv.getAdapter().notifyDataSetChanged();
@@ -311,21 +323,11 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     @Override
     public void onPlaybackChanged(boolean playing) {
-        playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
+        // 迷你栏（播放/暂停图标 + 黑胶旋转）统一由 MiniBarController 处理
+        miniBar.onPlaybackChanged(playing);
         // 当前播放行指示条：跳动/停帧随播放态切换（整刷含 header，bind 幂等无闪烁）
         if (rv.getAdapter() != null) {
             rv.getAdapter().notifyDataSetChanged();
-        }
-        if (miniSpin != null) {
-            if (playing) {
-                if (miniSpin.isStarted()) {
-                    miniSpin.resume();
-                } else {
-                    miniSpin.start();
-                }
-            } else if (miniSpin.isStarted()) {
-                miniSpin.pause();
-            }
         }
     }
 
@@ -341,40 +343,27 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     @Override
     public void onCoverLoaded(Bitmap cover) {
-        if (miniCoverIv != null) {
-            if (cover != null) {
-                miniCoverIv.setImageBitmap(cover);
-            } else {
-                // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
-                miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
-            }
-            // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
-            MiniBarUtil.refreshLayer(miniVinyl);
-        }
+        miniBar.onCoverLoaded(cover);
     }
 
-    /** 悬浮栏曲目信息同步（进页/切歌）：歌名/歌手/音质（与组内页同款） */
-    private void updateMiniBarTrack() {
-        if (musicService == null || songTv == null) {
-            return;
-        }
-        LocalMusicBean bean = musicService.getCurrentTrack();
-        if (bean != null) {
-            songTv.setText(bean.getSong());
-            singerTv.setText(bean.getSinger());
-            String q = bean.getQuality();
-            boolean hasQ = q != null && !q.isEmpty();
-            qualityIv.setVisibility(hasQ && ("Hi-Res".equals(q) || "无损".equals(q) || "320K".equals(q))
-                    ? View.VISIBLE : View.GONE);
-            qualityTv.setVisibility(hasQ && !("Hi-Res".equals(q) || "无损".equals(q) || "320K".equals(q))
-                    ? View.VISIBLE : View.GONE);
-            if (qualityIv.getVisibility() == View.VISIBLE) {
-                qualityIv.setImageResource("Hi-Res".equals(q) ? R.drawable.ic_wyy_hires
-                        : "无损".equals(q) ? R.drawable.ic_wyy_sq : R.drawable.ic_wyy_hq);
-            } else if (hasQ) {
-                qualityTv.setText(q);
-            }
-        }
+    /**
+     * 沉浸式窗口：状态栏透明 + 内容铺到状态栏之下（LAYOUT_FULLSCREEN 系标志），
+     * 页面顶部的取色渐变因此一直延伸到屏幕物理顶，状态栏不再是一条割裂的固定色带。
+     *
+     * 为什么不用 setStatusBarColor 给状态栏上色：本项目 targetSdk 36，Android 15+
+     * 强制边到边，setStatusBarColor 已是空操作且状态栏恒定透明——观感实际由
+     * "窗口背景"与"内容是否铺上去"决定。播放页早已这么做
+     * （NowPlayingActivity.updateImmersiveWindow），此处对齐同一做法。
+     *
+     * 根布局仍 fitsSystemWindows=true：内容自行避让状态栏（标题栏不顶到图标下），
+     * 只有状态栏那条区域改由页面顶部取色填充，与页面连成一体。
+     */
+    private void setupImmersiveWindow() {
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
 
     /** 重算匹配 + 刷新计数与列表 */
@@ -423,51 +412,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     // ==================== 迷你栏（组内页同款） ====================
 
     private void initMiniBar() {
-        miniBar = findViewById(R.id.pldetail_mini_bar);
-        View bar = miniBar != null ? miniBar : findViewById(R.id.mini_bar);
-        // 本页无底部导航：悬浮胶囊贴底 16dp（默认 72 为避开底部导航设计）
-        if (miniBar != null && miniBar instanceof android.widget.FrameLayout) {
-            miniBar.setPaddingRelative(
-                    miniBar.getPaddingStart(), miniBar.getPaddingTop(),
-                    miniBar.getPaddingEnd(), (int) (16 * getResources().getDisplayMetrics().density));
-        }
-        playIv = bar.findViewById(R.id.mini_bar_play);
-        qualityIv = bar.findViewById(R.id.mini_bar_quality_icon);
-        qualityTv = bar.findViewById(R.id.mini_bar_quality_text);
-        songTv = bar.findViewById(R.id.mini_bar_song);
-        singerTv = bar.findViewById(R.id.mini_bar_singer);
-        miniCoverIv = bar.findViewById(R.id.mini_bar_cover);
-        miniVinyl = bar.findViewById(R.id.mini_bar_vinyl);
-        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
-        MiniBarUtil.cacheForRotation(miniVinyl);
-        songTv.setSelected(true);
-        singerTv.setSelected(true);
-        miniSpin = android.animation.ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
-        miniSpin.setDuration(10000);
-        miniSpin.setInterpolator(new android.view.animation.LinearInterpolator());
-        miniSpin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        miniSpin.setRepeatMode(android.animation.ValueAnimator.RESTART);
-        playIv.setOnClickListener(this);
-        bar.findViewById(R.id.mini_bar_next).setOnClickListener(this);
-        bar.findViewById(R.id.mini_bar_playlist).setOnClickListener(this);
-        // 左右滑切歌（手势不消费点击，纯点击进播放页——MiniBarSwipeListener 已处理）
-        bar.setOnTouchListener(new MiniBarSwipeListener(new MiniBarSwipeListener.Callback() {
-            @Override
-            public void onSwipeNext() {
-                if (musicService != null) {
-                    musicService.next();
-                }
-            }
-
-            @Override
-            public void onSwipePrevious() {
-                if (musicService != null) {
-                    musicService.previous();
-                }
-            }
-        }, getResources().getDisplayMetrics().density));
-        bar.setOnClickListener(v -> startActivity(
-                new Intent(PlaylistDetailActivity.this, NowPlayingActivity.class)));
+        // 控件绑定/播放暂停/下一首/播放列表面板/黑胶旋转/滑动切歌/点击进播放页
+        // 全部收在 MiniBarController（四页共用；本页只管底距 16dp）
+        miniBar = new MiniBarController(this, R.id.pldetail_mini_bar,
+                MINI_BAR_BOTTOM_PADDING_DP);
     }
 
     /** 标题栏渐显：header 消失比例控制实底/文字透明度；多选态固定实底 */
@@ -555,6 +503,9 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, card}));
         }
         themeTopColor = top; // 多选态标题栏无缝配色（与页面顶部同色）
+        // 窗口背景跟随页面顶部色：状态栏透明，它那条区域露出的就是窗口背景，
+        // 不跟着变的话页面顶部再好看，状态栏也是一条割裂的固定色带
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(top));
     }
 
     /** 基色向白混合（ratio=基色保留浓度）：日间头部柔和淡彩 */
@@ -788,19 +739,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         int id = v.getId();
         if (id == R.id.pldetail_back) {
             finish();
-        } else if (id == R.id.mini_bar_play) {
-            if (musicService != null) {
-                musicService.playPause();
-            }
-        } else if (id == R.id.mini_bar_next) {
-            if (musicService != null) {
-                musicService.next();
-            }
-        } else if (id == R.id.mini_bar_playlist) {
-            // 迷你栏播放列表浮层（initMiniBar 已注册监听，此处原缺分支导致点了没反应）
-            if (musicService != null) {
-                PlaylistPopup.show(this, musicService);
-            }
+            // 迷你栏三个按钮的点击已由 MiniBarController 直接挂监听，不走这里
         } else if (id == R.id.pl_sticky_sort) {
             showSortMenu(v);
         } else if (id == R.id.pl_select_all) {
@@ -824,8 +763,6 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
             batchRemoveSelected();
         } else if (id == R.id.pl_select_cancel) {
             exitEntrySelectMode();
-        } else if (id == R.id.pldetail_reorder) {
-            setEntryReorderMode(!entryReorderMode);
         }
     }
 
@@ -920,6 +857,18 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 });
                 h.itemView.setOnLongClickListener(v -> true); // 多选态长按无操作
                 h.moreIv.setVisibility(View.GONE);
+                // 长按进来的合并态：多选的同时行尾也要出现拖动把手（只从把手起拖，
+                // 点行仍是勾选）。把手必须在这个分支里也挂触摸监听才拖得动——
+                // 旧版只在常态分支绑定（拖动排序靠标题栏按钮进态，走的正是常态分支），
+                // 合并态下漏了 → "长按进去却没有拖动按钮/按下去没反应"
+                h.dragHandleIv.setVisibility(entryReorderMode ? View.VISIBLE : View.GONE);
+                h.dragHandleIv.setOnTouchListener((v, ev) -> {
+                    if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                            && entryReorderMode && entryTouchHelper != null) {
+                        entryTouchHelper.startDrag(h);
+                    }
+                    return false;
+                });
             } else {
                 h.itemView.setBackgroundResource(displayPos == playlist.entries.size() - 1
                         ? R.drawable.group_card_bottom : R.drawable.group_card_mid);
@@ -1031,21 +980,6 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     /** 拖动助手引用：把手的按下事件要调 startDrag 才能起拖 */
     private ItemTouchHelper entryTouchHelper;
 
-    /** 进入/退出拖动排序态。
-     *  只在「默认顺序」下允许：歌名/歌手排序是视图序（不写盘），此时拖动拖动
-     *  只会让人误以为改的是歌单顺序，所以先要求切回默认顺序 */
-    private void setEntryReorderMode(boolean on) {
-        if (on && sortField != 0) {
-            Toast.makeText(this, "请先切换到「默认顺序」再拖动排序", Toast.LENGTH_LONG).show();
-            return;
-        }
-        entryReorderMode = on;
-        if (rv.getAdapter() != null) {
-            rv.getAdapter().notifyDataSetChanged();
-        }
-        toast(on ? "拖动行尾把手可调整顺序，再次点击该按钮退出" : "已退出拖动排序");
-    }
-
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
@@ -1105,6 +1039,10 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                 LocalMusicBean movedBean = matched.remove(fromDisplay);
                 matched.add(toDisplay, movedBean);
             }
+            // 选中集是按「条目下标」存的，而上面把数据整体搬了一格：同步平移
+            // 选中集，勾选才会跟着那首歌走。不搬的表现就是"歌拖走了、勾选钉在
+            // 原位"（歌单页没这问题——那边选中集存的是歌单 id，天然跟着走）
+            shiftEntrySelection(fromDisplay, toDisplay);
             rv.getAdapter().notifyItemMoved(fromDisplay + 2, toDisplay + 2);
             return true;
         }
@@ -1136,43 +1074,67 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         }
     }
 
-    /** 排序菜单（组内页同款）：默认顺序 / 歌名 / 歌手；点当前项切换升降序，
-     *  当前项与方向在菜单里标注；多选态不响应（先完成多选再排序） */
+    /**
+     * 拖动一步后同步平移选中集。
+     *
+     * 选中集存的是条目下标（与 entries 同坐标），而拖动是 remove+insert：
+     * [from,to] 之间的条目整体让位一格。所以除了被拖的那一项要改下标，
+     * 区间内的其它选中项也要跟着平移，否则勾选会停在下标上（看着就是
+     * "歌拖走了、勾选留在原地"）。
+     */
+    private void shiftEntrySelection(int from, int to) {
+        if (entrySelected.isEmpty() || from == to) {
+            return;
+        }
+        java.util.HashSet<Integer> moved = new java.util.HashSet<>();
+        for (Integer i : entrySelected) {
+            if (i == null) {
+                continue;
+            }
+            if (i == from) {
+                moved.add(to); // 被拖的那一项
+            } else if (from < to) {
+                // 往下拖：区间 (from, to] 的条目各上移一位
+                moved.add(i > from && i <= to ? i - 1 : i);
+            } else {
+                // 往上拖：区间 [to, from) 的条目各下移一位
+                moved.add(i >= to && i < from ? i + 1 : i);
+            }
+        }
+        entrySelected.clear();
+        entrySelected.addAll(moved);
+    }
+
+    /** 排序菜单（组内页同款）：默认 / 歌名 / 歌手；当前项红字标出；点当前项切升降序；
+     *  多选态不响应（先完成多选再排序） */
     private void showSortMenu(View anchor) {
         if (entrySelectMode) {
             return;
         }
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 0, 0, "默认顺序" + (sortField == 0 ? "（当前）" : ""));
-        pm.getMenu().add(0, 1, 1, sortLabel(1, "歌名"));
-        pm.getMenu().add(0, 2, 2, sortLabel(2, "歌手"));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+        final String dir = sortAsc ? " ↑" : " ↓";
+        String[] labels = {
+                "默认",
+                sortField == 1 ? "歌名" + dir : "歌名",
+                sortField == 2 ? "歌手" + dir : "歌手",
+        };
+        int active = sortField == 1 ? 1 : sortField == 2 ? 2 : 0;
+        SortMenu.show(this, anchor, labels, active, new SortMenu.OnPick() {
             @Override
-            public boolean onMenuItemClick(MenuItem item) {
-                int f = item.getItemId();
-                if (f == 0) {
+            public void onPick(int index) {
+                if (index == 0) {
                     sortField = 0;
                     sortAsc = true;
                 } else {
                     // 同项再点切方向（组内页同款）
-                    sortAsc = sortField != f || !sortAsc;
-                    sortField = f;
+                    sortAsc = sortField != index || !sortAsc;
+                    sortField = index;
                 }
                 rebuildOrder();
                 if (rv.getAdapter() != null) {
                     rv.getAdapter().notifyDataSetChanged();
                 }
-                return true;
             }
         });
-        pm.show();
-    }
-
-    private String sortLabel(int field, String label) {
-        if (sortField != field) {
-            return label;
-        }
-        return label + (sortAsc ? " ↑（当前）" : " ↓（当前）");
     }
 
     /** 重建显示顺序表：默认=自然序（添加顺序）；歌名/歌手按 Collator 中文
@@ -1208,25 +1170,12 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         updateSortText();
     }
 
-    /** 排序文案双入口同步（卡片首行 + 吸顶行，组内页同款） */
+    /** 排序按钮状态（卡片首行 + 吸顶行双入口同步）：非默认排序染主题红；
+     *  当前字段与方向由菜单里的红字项承担 */
     private void updateSortText() {
-        String text;
-        switch (sortField) {
-            case 1:
-                text = "排序：歌名" + (sortAsc ? "↑" : "↓");
-                break;
-            case 2:
-                text = "排序：歌手" + (sortAsc ? "↑" : "↓");
-                break;
-            default:
-                text = "排序：默认";
-        }
-        if (sortBtn != null) {
-            sortBtn.setText(text);
-        }
-        if (stickySortTv != null) {
-            stickySortTv.setText(text);
-        }
+        boolean custom = sortField != 0;
+        SortMenu.tintSortIcon(this, sortBtn, custom);
+        SortMenu.tintSortIcon(this, stickySortTv, custom);
     }
 
     private static String nullSafe(String s) {
@@ -1243,6 +1192,16 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         findViewById(R.id.pl_title_select).setVisibility(View.VISIBLE);
         // 多选态标题栏固定取色实底（与页面顶部无缝；渐显逻辑由 exit 恢复）
         titleBar.setBackgroundColor(themeTopColor != 0 ? themeTopColor : getColor(R.color.black));
+        // 长按进的是「多选 + 手动排序」合并态：行尾把手同时可用（只从把手起拖，
+        // 点行仍旧是勾选）。歌名/歌手是视图序、不写盘，先切回默认序再允许拖动，
+        // 否则拖出来的存储顺序与眼前看到的顺序对不上。
+        if (sortField != 0) {
+            sortField = 0;
+            sortAsc = true;
+            rebuildOrder();
+            toast("已切回默认顺序，可拖动行尾把手调整歌单顺序");
+        }
+        entryReorderMode = true;
         if (rv.getAdapter() != null) {
             rv.getAdapter().notifyDataSetChanged();
         }
@@ -1256,6 +1215,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         }
         entrySelectMode = false;
         entrySelected.clear();
+        entryReorderMode = false; // 退出多选即摘掉拖动把手（拖动只在合并态可用）
         findViewById(R.id.pl_title_select).setVisibility(View.GONE);
         findViewById(R.id.pl_title_normal).setVisibility(View.VISIBLE);
         if (rv.getAdapter() != null) {
@@ -1375,7 +1335,7 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     /** 播放全部行 ViewHolder（卡片首行：红渐变圆键+可播计数，日夜双态文字） */
     private static class PlayAllVH extends RecyclerView.ViewHolder {
         final TextView playAllTv;
-        final TextView sortTv; // 排序键（组内页同款）
+        final ImageView sortTv; // 排序图标（组内页同款）
         final View row;
 
         PlayAllVH(View v) {
@@ -1388,7 +1348,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
 
     /** 卡片首行绑定：播放全部 + 排序键（组内页同款；吸顶行文案同步） */
     private void bindPlayAll(final PlayAllVH h) {
-        String text = okCount > 0 ? "播放全部(" + okCount + ")" : "播放全部(0)";
+        // 中文全角括号 + 「首」：与曲库工具条、组内页播放全部行同款文案
+        String text = "播放全部（" + okCount + " 首）";
         h.playAllTv.setText(text);
         if (stickyPlayTv != null) {
             stickyPlayTv.setText(text);

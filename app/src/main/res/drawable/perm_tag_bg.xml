@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页：单条权限右侧的小标签（如「Android 13 及以上」「可选功能」）
+     形状与圆角在此定义，描边颜色由 Java 用主题色覆盖（灰字同色描边） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+        android:shape="rectangle">
+    <solid android:color="#00000000"/>
+    <stroke android:width="1dp" android:color="@color/grey_light"/>
+    <corners android:radius="3dp"/>
+</shape>

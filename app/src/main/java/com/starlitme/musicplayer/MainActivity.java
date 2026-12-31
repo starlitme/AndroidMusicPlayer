@@ -1,8 +1,6 @@
 package com.starlitme.musicplayer;
 
 import android.Manifest;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -26,7 +24,6 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.LinearInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -39,8 +36,8 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.ItemTouchHelper;
 
-import com.google.android.material.imageview.ShapeableImageView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,17 +50,31 @@ import java.util.List;
  * - 点击列表项播放并红色高亮，点击迷你条进入播放详情页。
  */
 public class MainActivity extends AppCompatActivity
-        implements View.OnClickListener, MusicService.OnStateChangedListener {
+        implements MusicService.OnStateChangedListener {
 
     private static final int REQUEST_STORAGE_PERMISSION = 1;
     /** 列表排序偏好持久化键（SP：music_settings） */
     private static final String KEY_SORT_FIELD = "sort_field";
     private static final String KEY_SORT_ASC = "sort_asc";
+
+    /** 歌单页排序字段（与曲库列表的排序偏好分开存，互不干扰） */
+    private static final int PL_SORT_NONE = 0;   // 默认：收藏置顶 + 新建在前（PlaylistStore 原生序）
+    private static final int PL_SORT_NAME = 1;   // 名称（中文拼音 Collator）
+    private static final int PL_SORT_COUNT = 2;  // 歌曲数（次级键名称）
+    private static final int PL_SORT_DATE = 3;   // 创建时间（次级键名称）
+    private static final String KEY_PL_SORT_FIELD = "pl_sort_field";
+    private static final String KEY_PL_SORT_ASC = "pl_sort_asc";
+    /** 歌单页「拖动把手」用法提示是否已展示过（只提示一次） */
+    private static final String KEY_PL_DRAG_HINT = "pl_drag_hint";
     private static final int REQUEST_NOTIFICATION_PERMISSION = 2;
     /** 片库：视频读取运行时权限（Android 13+ READ_MEDIA_VIDEO，旧版读存储） */
     private static final int REQUEST_VIDEO_PERMISSION = 3;
     /** 批量匹配标签：从系统设置页返回后继续（授权成功则直接开跑） */
     private static final int REQ_BATCH_ALL_FILES = 4;
+
+    /** 迷你栏胶囊距屏底（dp）：72 = 悬浮底部导航 56 + 底距 8 + 间隙 8。
+     *  无底栏的页面（组内页/歌单详情/搜索页）用 16，见各自的 MiniBarController 构造 */
+    private static final int MINI_BAR_BOTTOM_PADDING_DP = 72;
 
     /** 主页三分页：曲库（默认）/ 歌单 / 片库（视频页开关控制可见性） */
     private static final int PAGE_HOME = 0;
@@ -71,12 +82,19 @@ public class MainActivity extends AppCompatActivity
     private static final int PAGE_VIDEO = 2;
     private int pageMode = PAGE_HOME;
 
-    private TextView singerTv, songTv, qualityTv;
-    private TextView playAllText, sortBtn;
-    private ImageView playIv, nextIv, qualityIv, miniPlaylistIv;
-    private ShapeableImageView miniCoverIv;
-    private View miniBar, miniVinyl, titleNormal, titleSearch, titleSelect;
-    private ObjectAnimator miniSpin;
+    private TextView playAllText;
+    /** 曲库单曲列表排序按钮（图标按钮，非默认排序染红；字段/方向见菜单红字项） */
+    private ImageView sortBtn;
+    /** 歌单页排序按钮（图标按钮，非默认排序时染红；偏好落 SP） */
+    private ImageView plSortBtn;
+    private int plSortField = PL_SORT_NONE;
+    private boolean plSortAsc = true;
+    /** 歌单页拖动排序（把手只在多选/排序态显示；默认歌单不可拖） */
+    private ItemTouchHelper plTouchHelper;
+    /** 悬浮迷你播放栏：布局共用 view_floating_mini_bar，绑定逻辑统一在 MiniBarController
+     *  （主页要让位悬浮底部导航 → 底距用布局默认的 72dp） */
+    private MiniBarController miniBar;
+    private View titleNormal, titleSearch, titleSelect;
     private TextView selectCountTv;
     /** 多选工具条全选勾选框（与列表行勾选框同款视觉，画态见 paintSelectAllBox） */
     private ImageView selectAllIv;
@@ -94,8 +112,6 @@ public class MainActivity extends AppCompatActivity
     private GroupAdapter currentGroupAdapter;
     /** 组内浏览来源（已改独立页，保留字段防御性初始化） */
     private int browsingFromTab = -1;
-
-    /** 迷你黑胶匀速旋转（暂停不丢角度） */
 
     /** ======== 歌单区 ======== */
     /** 主页/歌单页切换态（false=主页内容区，true=歌单内容区；底部导航与迷你栏不动） */
@@ -366,8 +382,8 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onStop() {
         // 只移除监听不停服务，音乐继续播放，通知栏可继续控制；暂停迷你条的旋转动画
-        if (miniSpin != null && miniSpin.isStarted()) {
-            miniSpin.pause();
+        if (miniBar != null) {
+            miniBar.onHostStop();
         }
         if (bound) {
             if (musicService != null) {
@@ -382,8 +398,8 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
-        if (miniSpin != null) {
-            miniSpin.cancel();
+        if (miniBar != null) {
+            miniBar.destroy();
         }
         super.onDestroy();
     }
@@ -400,50 +416,15 @@ public class MainActivity extends AppCompatActivity
 
     private void initView() {
         // 初始化控件的函数
-        playIv = findViewById(R.id.mini_bar_play);
-        miniPlaylistIv = findViewById(R.id.mini_bar_playlist);
-        singerTv = findViewById(R.id.mini_bar_singer);
-        songTv = findViewById(R.id.mini_bar_song);
-        qualityIv = findViewById(R.id.mini_bar_quality_icon);
-        qualityTv = findViewById(R.id.mini_bar_quality_text);
-        // 跑马灯：必须在 selected 状态下才会滚动（触屏设备焦点不可靠）
-        songTv.setSelected(true);
-        singerTv.setSelected(true);
         musicRv = findViewById(R.id.local_music_rv);
         playAllText = findViewById(R.id.local_music_play_all_text);
         sortBtn = findViewById(R.id.local_music_btn_sort);
-        // 迷你栏：悬浮胶囊版（view_floating_mini_bar，id 前缀 mini_bar_* 不变）。
-        // 悬浮层的 gesture/点击绑在内部 LinearLayout（mini_bar）上
-        miniBar = findViewById(R.id.local_music_floating_bar).findViewById(R.id.mini_bar);
-        miniCoverIv = findViewById(R.id.mini_bar_cover);
-        miniVinyl = findViewById(R.id.mini_bar_vinyl);
-        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
-        MiniBarUtil.cacheForRotation(miniVinyl);
-        miniSpin = ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
-        miniSpin.setDuration(10000);
-        miniSpin.setInterpolator(new LinearInterpolator());
-        miniSpin.setRepeatCount(ValueAnimator.INFINITE);
-        miniSpin.setRepeatMode(ValueAnimator.RESTART);
-        playIv.setOnClickListener(this);
-        nextIv = findViewById(R.id.mini_bar_next);
-        nextIv.setOnClickListener(this);
-        miniPlaylistIv.setOnClickListener(this);
-        // 迷你栏左右滑切歌：右滑=上一首，左滑=下一首（队列序）
-        miniBar.setOnTouchListener(new MiniBarSwipeListener(new MiniBarSwipeListener.Callback() {
-            @Override
-            public void onSwipeNext() {
-                if (musicService != null) {
-                    musicService.next();
-                }
-            }
-
-            @Override
-            public void onSwipePrevious() {
-                if (musicService != null) {
-                    musicService.previous();
-                }
-            }
-        }, getResources().getDisplayMetrics().density));
+        // 迷你栏：悬浮胶囊版（view_floating_mini_bar）。控件绑定/播放暂停/下一首/
+        // 播放列表面板/黑胶旋转/滑动切歌/点击进播放页全部收在 MiniBarController（四页共用）。
+        // 主页是唯一要避开悬浮底部导航的页面 → 底距用布局默认的 72dp；底栏联动不涉及
+        // 迷你栏位置（它固定在导航上方，切 Tab 不动），所以这里不需要再持有它的 View
+        miniBar = new MiniBarController(this, R.id.local_music_floating_bar,
+                MINI_BAR_BOTTOM_PADDING_DP);
         // 快速索引条：分组页右侧拼音首字母导航（气泡+滚动）
         setupSideIndex();
         // 右上角进入设置；设置键左边进入搜索
@@ -476,17 +457,18 @@ public class MainActivity extends AppCompatActivity
         applyVideoTabVisibility();
         // 初始态：曲库 Tab 高亮+浮起（XML 只静态写着色，动效靠这次调用打底）
         updateNavHighlight();
-        // 歌单区：新建/导入（官方图标按钮，监听同前）
-        findViewById(R.id.playlist_create).setOnClickListener(new View.OnClickListener() {
+        // 歌单区标题栏：搜索 + 更多（新建/导入/排序都收进"更多"菜单）
+        findViewById(R.id.playlist_search).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showCreatePlaylistDialog();
+                // 独立搜索页：从哪一页进来都一样，主页/歌单页的状态都不动
+                startActivity(new Intent(MainActivity.this, SearchActivity.class));
             }
         });
-        findViewById(R.id.playlist_import).setOnClickListener(new View.OnClickListener() {
+        findViewById(R.id.playlist_more).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                importPlaylistFile();
+                showPlaylistMoreMenu(v);
             }
         });
         // 歌单多选工具条：全选/全不选、导出、取消
@@ -577,7 +559,9 @@ public class MainActivity extends AppCompatActivity
         playlistRv.setLayoutManager(new LinearLayoutManager(MainActivity.this));
         playlistAdapter = new PlaylistListAdapter();
         playlistRv.setAdapter(playlistAdapter);
+        restorePlSortPref(); // 首建：回读持久化排序偏好（再首次 reload 生效）
         reloadPlaylists();
+        setupPlaylistDragSort();
         // 列表工具栏：播放全部 / 排序
         findViewById(R.id.local_music_btn_play_all).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -651,7 +635,7 @@ public class MainActivity extends AppCompatActivity
         findViewById(R.id.local_music_iv_search).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                enterSearchMode();
+                startActivity(new Intent(MainActivity.this, SearchActivity.class));
             }
         });
         findViewById(R.id.local_music_search_cancel).setOnClickListener(new View.OnClickListener() {
@@ -682,13 +666,6 @@ public class MainActivity extends AppCompatActivity
                 }
                 updateCountText();
                 refreshSideIndex(); // 搜索过滤后字母集随之变化
-            }
-        });
-        // 点击迷你条进入播放详情页
-        miniBar.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, NowPlayingActivity.class));
             }
         });
     }
@@ -726,32 +703,8 @@ public class MainActivity extends AppCompatActivity
                 Manifest.permission.WRITE_EXTERNAL_STORAGE};
     }
 
-    private void showPlaylistPopup() {
-        PlaylistPopup.show(this, musicService);
-    }
-
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    public void onClick(View view) {
-        if (musicService == null) {
-            return;
-        }
-        switch (view.getId()) {
-            case R.id.mini_bar_play:
-                musicService.playPause();
-                break;
-            case R.id.mini_bar_next:
-                musicService.next();
-                break;
-            case R.id.mini_bar_playlist:
-                showPlaylistPopup();
-                break;
-            default:
-                break;
-        }
     }
 
     // ==================== 外部"打开方式"接单 ====================
@@ -863,6 +816,8 @@ public class MainActivity extends AppCompatActivity
         updateCountText();
         refreshSideIndex(); // 过滤清除后字母集回到全量
     }
+
+    // ==================== 全局搜索：关键词 → 五类结果 ====================
 
     // ==================== 单曲多选模式（长按进入，批量加入歌单） ====================
 
@@ -1241,38 +1196,25 @@ public class MainActivity extends AppCompatActivity
         } else if (adapter.isGroupBrowsing()) {
             playAllText.setText("播放全部（" + adapter.getItemCount() + " 首）");
         } else {
-            playAllText.setText("播放全部（共 " + musicService.getMusicList().size() + " 首）");
+            // 只留数量，不写「共」（按钮文案极简）
+            playAllText.setText("播放全部（" + musicService.getMusicList().size() + " 首）");
         }
         updateSortLabel();
     }
 
-    /** 排序按钮文案：当前字段+方向（默认/名称↑/名称↓/…） */
+    /** 排序按钮状态：非默认排序染主题红（当前字段与方向由菜单里的红字项承担） */
     private void updateSortLabel() {
-        if (adapter == null || sortBtn == null) {
+        if (adapter == null) {
             return;
         }
-        switch (adapter.getSortField()) {
-            case LocalMusicAdapter.SORT_TITLE:
-                sortBtn.setText("排序：名称" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            case LocalMusicAdapter.SORT_ARTIST:
-                sortBtn.setText("排序：歌手" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            case LocalMusicAdapter.SORT_DATE:
-                sortBtn.setText("排序：时间" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            case LocalMusicAdapter.SORT_NONE:
-            default:
-                sortBtn.setText("排序：默认");
-                break;
-        }
+        SortMenu.tintSortIcon(this, sortBtn, adapter.getSortField() != LocalMusicAdapter.SORT_NONE);
     }
 
     // ==================== MusicService 回调，刷新界面 ====================
 
     @Override
     public void onTrackChanged(int position) {
-        updateTrackUi();
+        miniBar.onTrackChanged(position);
         if (adapter != null) {
             adapter.setCurrentPlaying(position);
         }
@@ -1314,22 +1256,11 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onPlaybackChanged(boolean playing) {
-        playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
+        // 迷你栏（播放/暂停图标 + 黑胶旋转）统一由 MiniBarController 处理
+        miniBar.onPlaybackChanged(playing);
         // 当前行音浪：播放时跳动、暂停时停住
         if (adapter != null) {
             adapter.setPlaying(playing);
-        }
-        // 迷你黑胶：播放旋转 / 暂停保持角度
-        if (playing) {
-            if (miniSpin.isStarted()) {
-                miniSpin.resume();
-            } else {
-                miniSpin.start();
-            }
-        } else {
-            if (miniSpin.isStarted()) {
-                miniSpin.pause();
-            }
         }
     }
 
@@ -1540,64 +1471,56 @@ public class MainActivity extends AppCompatActivity
         musicService.playAtFromList(visible, visible.get(0));
     }
 
-    /** 排序菜单项文案：字段名 + 方向箭头；当前选中项加（当前）与方向 */
-    private String sortLabelWithState(int field, String label) {
-        if (adapter.getSortField() != field) {
-            return label;
-        }
-        return label + (adapter.isSortAsc() ? " ↑（当前）" : " ↓（当前）");
-    }
-
-    /** 排序菜单：默认（媒体库序）/名称/歌手/时间；点当前已选字段 = 切换升↓降；
+    /** 排序菜单：默认（媒体库序）/名称/歌手/时间；当前项红字标出；点当前项切升降；
      *  选择落 SP 持久化，下次启动回读 */
     private void showSortMenu(View anchor) {
         if (adapter == null) {
             return;
         }
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 0, 0, "默认顺序"
-                + (adapter.getSortField() == LocalMusicAdapter.SORT_NONE ? "（当前）" : ""));
-        pm.getMenu().add(0, 1, 1, sortLabelWithState(LocalMusicAdapter.SORT_TITLE, "名称"));
-        pm.getMenu().add(0, 2, 2, sortLabelWithState(LocalMusicAdapter.SORT_ARTIST, "歌手"));
-        pm.getMenu().add(0, 3, 3, sortLabelWithState(LocalMusicAdapter.SORT_DATE, "时间"));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+        final int field = adapter.getSortField();
+        final String dir = adapter.isSortAsc() ? " ↑" : " ↓";
+        String[] labels = {
+                "默认",
+                field == LocalMusicAdapter.SORT_TITLE ? "名称" + dir : "名称",
+                field == LocalMusicAdapter.SORT_ARTIST ? "歌手" + dir : "歌手",
+                field == LocalMusicAdapter.SORT_DATE ? "时间" + dir : "时间",
+        };
+        int active = field == LocalMusicAdapter.SORT_TITLE ? 1
+                : field == LocalMusicAdapter.SORT_ARTIST ? 2
+                : field == LocalMusicAdapter.SORT_DATE ? 3 : 0;
+        SortMenu.show(this, anchor, labels, active, new SortMenu.OnPick() {
             @Override
-            public boolean onMenuItemClick(MenuItem item) {
-                int field;
+            public void onPick(int index) {
+                int f;
                 boolean asc;
-                switch (item.getItemId()) {
+                switch (index) {
                     case 0:
-                        field = LocalMusicAdapter.SORT_NONE;
+                        f = LocalMusicAdapter.SORT_NONE;
                         asc = true;
                         break;
                     case 2:
-                        field = LocalMusicAdapter.SORT_ARTIST;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_ARTIST
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_ARTIST;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                     case 3:
-                        field = LocalMusicAdapter.SORT_DATE;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_DATE
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_DATE;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                     case 1:
                     default:
-                        field = LocalMusicAdapter.SORT_TITLE;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_TITLE
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_TITLE;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                 }
-                adapter.setSort(field, asc);
+                adapter.setSort(f, asc);
                 // 持久化排序偏好
                 getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE).edit()
-                        .putInt(KEY_SORT_FIELD, field)
+                        .putInt(KEY_SORT_FIELD, f)
                         .putBoolean(KEY_SORT_ASC, asc)
                         .apply();
                 updateSortLabel();
-                return true;
             }
         });
-        pm.show();
     }
 
     /** 启动时回读持久化的排序偏好（无记录保持默认序） */
@@ -1881,12 +1804,17 @@ public class MainActivity extends AppCompatActivity
 
     /** 点组名：新开组内歌曲页（独立 Activity，返回按钮/交互与播放页同款） */
     private void openGroupDetail(GroupAdapter.Group group) {
+        openGroupDetail(group, currentTab);
+    }
+
+    /** 同上，但显式指定来源 Tab（搜索结果里的组可能来自任意一个分组 Tab） */
+    private void openGroupDetail(GroupAdapter.Group group, int tab) {
         int[] idx = new int[group.indexes.size()];
         for (int i = 0; i < group.indexes.size(); i++) {
             idx[i] = group.indexes.get(i);
         }
         Intent it = new Intent(this, GroupDetailActivity.class);
-        it.putExtra(GroupDetailActivity.EXTRA_TAB, currentTab);
+        it.putExtra(GroupDetailActivity.EXTRA_TAB, tab);
         it.putExtra(GroupDetailActivity.EXTRA_TITLE, group.title);
         it.putExtra(GroupDetailActivity.EXTRA_INDEXES, idx);
         startActivity(it);
@@ -1912,15 +1840,14 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onCoverLoaded(Bitmap cover) {
-        applyMiniCover(cover);
+        miniBar.onCoverLoaded(cover);
     }
 
     /** 重建/绑定后从服务同步当前状态 */
     private void refreshUiFromService() {
-        updateTrackUi();
+        // 迷你栏一次全量同步（曲目信息 + 播放态/旋转 + 封面），四页同一入口
+        miniBar.bind(musicService);
         if (musicService != null) {
-            onPlaybackChanged(musicService.isPlaying());
-            applyMiniCover(musicService.getCurrentCover());
             if (adapter != null) {
                 adapter.setCurrentPlaying(musicService.getCurrentPlayPosition());
             }
@@ -1933,52 +1860,6 @@ public class MainActivity extends AppCompatActivity
         if (musicRv != null && adapter == null) {
             // 保险：onServiceConnected 里 adapter 一般已建好，此处兜底极端时序
         }
-    }
-
-    private void updateTrackUi() {
-        if (musicService == null) {
-            return;
-        }
-        LocalMusicBean bean = musicService.getCurrentTrack();
-        if (bean != null) {
-            singerTv.setText(bean.getSinger());
-            songTv.setText(bean.getSong());
-            // 音质徽标：无数据（老列表项）则隐藏
-            String q = bean.getQuality();
-            boolean hasQ = q != null && !q.isEmpty();
-            boolean hasBadge = "Hi-Res".equals(q) || "无损".equals(q) || "320K".equals(q);
-            qualityIv.setVisibility(hasBadge ? View.VISIBLE : View.GONE);
-            qualityTv.setVisibility(hasQ && !hasBadge ? View.VISIBLE : View.GONE);
-            if (hasBadge) {
-                if ("Hi-Res".equals(q)) {
-                    // Hi-Res：官方矢量徽标（网页版 SVG 同源 pathData）
-                    qualityIv.setImageResource(R.drawable.ic_wyy_hires);
-                } else if ("无损".equals(q)) {
-                    // SQ：无损使用官方 SQ 徽标
-                    qualityIv.setImageResource(R.drawable.ic_wyy_sq);
-                } else {
-                    // HQ：320K 高品质官方 HQ 徽标
-                    qualityIv.setImageResource(R.drawable.ic_wyy_hq);
-                }
-            } else if (hasQ) {
-                // 192K/128K：描边胶囊文字标签
-                qualityTv.setText(q);
-            }
-        }
-    }
-
-    private void applyMiniCover(Bitmap cover) {
-        if (miniCoverIv == null) {
-            return;
-        }
-        if (cover != null) {
-            miniCoverIv.setImageBitmap(cover);
-        } else {
-            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
-        }
-        // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
-        MiniBarUtil.refreshLayer(miniVinyl);
     }
 
     // ==================== 歌单区（同页切换） ====================
@@ -2281,12 +2162,267 @@ public class MainActivity extends AppCompatActivity
     /** 重读歌单列表 */
     private void reloadPlaylists() {
         playlists = PlaylistStore.loadAll(this);
+        applyPlaylistSort();
         if (playlistAdapter != null) {
             playlistAdapter.notifyDataSetChanged();
             playlistEmptyView.setVisibility(
                     playlists.isEmpty() ? View.VISIBLE : View.GONE);
         }
         refreshGlass(); // 歌单页列表重建：底纹跟着重录
+    }
+
+    // ==================== 歌单页排序（字段排序 + 手动拖动） ====================
+
+    /**
+     * 应用歌单排序（在 reloadPlaylists 里统一调用，是所有歌单增删改后的必经点）。
+     *
+     * 默认歌单（我喜欢的音乐）**永远置顶第 0 行**：它的红心图标、心动按钮、
+     * 多选导出里"跳过默认歌单"的判定都依赖这个位置，排序只作用于其后的歌单。
+     * 次级键统一用名称（数量/时间相同的两个歌单保持可预期顺序，不随载入顺序抖动）。
+     */
+    private void applyPlaylistSort() {
+        if (playlists == null || playlists.size() <= 1) {
+            return;
+        }
+        if (plSortField == PL_SORT_NONE) {
+            // 手动序：拖过就用手动序列（收藏恒置顶，新歌单插在其后）；
+            // 没拖过则原样返回，保持 PlaylistStore 原生序（收藏置顶 + 新建在前）
+            PlaylistStore.applySavedOrder(this, playlists);
+            return;
+        }
+        PlaylistStore.Playlist fav = null;
+        List<PlaylistStore.Playlist> rest = new ArrayList<>();
+        for (PlaylistStore.Playlist p : playlists) {
+            if (PlaylistStore.isFavorite(p)) {
+                fav = p;
+            } else {
+                rest.add(p);
+            }
+        }
+        final int dir = plSortAsc ? 1 : -1;
+        final java.text.Collator coll = java.text.Collator.getInstance(java.util.Locale.CHINA);
+        java.util.Collections.sort(rest, new java.util.Comparator<PlaylistStore.Playlist>() {
+            @Override
+            public int compare(PlaylistStore.Playlist a, PlaylistStore.Playlist b) {
+                String an = a.name == null ? "" : a.name;
+                String bn = b.name == null ? "" : b.name;
+                int cmp;
+                switch (plSortField) {
+                    case PL_SORT_NAME:
+                        cmp = PinyinSortUtil.compare(an, bn, coll);
+                        break;
+                    case PL_SORT_COUNT:
+                        cmp = Integer.compare(a.entries == null ? 0 : a.entries.size(),
+                                b.entries == null ? 0 : b.entries.size());
+                        if (cmp == 0) {
+                            cmp = PinyinSortUtil.compare(an, bn, coll);
+                        }
+                        break;
+                    case PL_SORT_DATE:
+                    default:
+                        cmp = Long.compare(a.createdAt, b.createdAt);
+                        if (cmp == 0) {
+                            cmp = PinyinSortUtil.compare(an, bn, coll);
+                        }
+                        break;
+                }
+                return cmp * dir;
+            }
+        });
+        playlists.clear();
+        if (fav != null) {
+            playlists.add(fav);
+        }
+        playlists.addAll(rest);
+    }
+
+    /** 歌单页「更多」菜单：新建歌单 / 导入歌单 / 排序（排序再弹统一的 SortMenu） */
+    private void showPlaylistMoreMenu(final View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        // 与行内三点菜单同款：图标 + 文字
+        pm.getMenu().add(0, 0, 0, "新建歌单").setIcon(R.drawable.ic_ms_add);
+        pm.getMenu().add(0, 1, 1, "导入歌单").setIcon(R.drawable.ic_mdi_import);
+        pm.getMenu().add(0, 2, 2, "排序").setIcon(R.drawable.ic_ms_sort);
+        setMenuIconsVisible(pm.getMenu());
+        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override
+            public boolean onMenuItemClick(MenuItem item) {
+                switch (item.getItemId()) {
+                    case 0:
+                        showCreatePlaylistDialog();
+                        return true;
+                    case 1:
+                        importPlaylistFile();
+                        return true;
+                    default:
+                        showPlaylistSortMenu(anchor);
+                        return true;
+                }
+            }
+        });
+        pm.show();
+    }
+
+    /** 歌单排序菜单：默认（含手动序）/名称/歌曲数/创建时间；当前项红字标出；
+     *  点当前项切升降序；选择落 SP 持久化，下次启动回读 */
+    private void showPlaylistSortMenu(View anchor) {
+        final String dir = plSortAsc ? " ↑" : " ↓";
+        String[] labels = {
+                "默认",
+                plSortField == PL_SORT_NAME ? "名称" + dir : "名称",
+                plSortField == PL_SORT_COUNT ? "歌曲数" + dir : "歌曲数",
+                plSortField == PL_SORT_DATE ? "创建时间" + dir : "创建时间",
+        };
+        int active = plSortField == PL_SORT_NAME ? 1
+                : plSortField == PL_SORT_COUNT ? 2
+                : plSortField == PL_SORT_DATE ? 3 : 0;
+        SortMenu.show(this, anchor, labels, active, new SortMenu.OnPick() {
+            @Override
+            public void onPick(int index) {
+                int f;
+                boolean asc;
+                switch (index) {
+                    case 0:
+                        f = PL_SORT_NONE;
+                        asc = true;
+                        break;
+                    case 2:
+                        f = PL_SORT_COUNT;
+                        asc = plSortField != f || !plSortAsc;
+                        break;
+                    case 3:
+                        f = PL_SORT_DATE;
+                        asc = plSortField != f || !plSortAsc;
+                        break;
+                    default:
+                        f = PL_SORT_NAME;
+                        asc = plSortField != f || !plSortAsc;
+                        break;
+                }
+                plSortField = f;
+                plSortAsc = asc;
+                savePlSortPref();
+                reloadPlaylists(); // 内部再 applyPlaylistSort + notifyDataSetChanged
+            }
+        });
+        /* 「手动排序」归在「默认」模式下（拖过就按手动序，没拖过按原生序），
+         * 所以菜单不再单列「手动顺序 / 清除手动排序」。若以后想恢复这个出口，
+         * 在这里加回一项即可（PlaylistStore.clearOrder(this) + 置 PL_SORT_NONE）。 */
+    }
+
+    /** 落盘排序偏好 + 刷新按钮染色（手动序/字段序都算"非默认"） */
+    private void savePlSortPref() {
+        getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE).edit()
+                .putInt(KEY_PL_SORT_FIELD, plSortField)
+                .putBoolean(KEY_PL_SORT_ASC, plSortAsc)
+                .apply();
+        updatePlSortButton();
+    }
+
+    /** 歌单排序按钮状态：非默认排序（字段/手动）染红，默认态用常规图标色。
+     *  当前字段与方向由菜单里的「（当前）」+ ↑↓ 标记承担 */
+    private void updatePlSortButton() {
+        if (plSortBtn == null) {
+            return;
+        }
+        // 手动序归「默认」模式：只有字段排序（名称/歌曲数/创建时间）算非默认染红
+        boolean custom = plSortField != PL_SORT_NONE;
+        plSortBtn.setImageTintList(android.content.res.ColorStateList.valueOf(
+                getColor(custom ? R.color.neteas_red : R.color.back_icon)));
+    }
+
+    /** 启动时回读歌单排序偏好（越界防御：未来字段删减时退回默认序） */
+    private void restorePlSortPref() {
+        android.content.SharedPreferences sp =
+                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
+        int field = sp.getInt(KEY_PL_SORT_FIELD, PL_SORT_NONE);
+        if (field < PL_SORT_NONE || field > PL_SORT_DATE) {
+            field = PL_SORT_NONE;
+        }
+        plSortField = field;
+        plSortAsc = sp.getBoolean(KEY_PL_SORT_ASC, true);
+        updatePlSortButton();
+    }
+
+    /**
+     * 歌单页拖动排序（把手只在多选/排序态显示）。两条硬约束：
+     *  1. 只能从把手起拖（isLongPressDragEnabled=false）——多选态点行是"勾选"，
+     *     整行长按起拖会与它抢手势；
+     *  2. 默认歌单（第 0 行）不可拖、也不能作为落点——它必须恒置顶，
+     *     红心图标/心动按钮/多选导出"跳过默认歌单"都依赖这个位置。
+     */
+    private void setupPlaylistDragSort() {
+        if (playlistRv == null) {
+            return;
+        }
+        plTouchHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            @Override
+            public boolean isLongPressDragEnabled() {
+                return false; // 必须按把手
+            }
+
+            @Override
+            public boolean canDropOver(RecyclerView rv, RecyclerView.ViewHolder current,
+                                      RecyclerView.ViewHolder target) {
+                return target.getBindingAdapterPosition() > 0; // 不许落到收藏歌单上面
+            }
+
+            @Override
+            public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
+                if (vh.getBindingAdapterPosition() <= 0) {
+                    return makeMovementFlags(0, 0); // 收藏歌单不可拖
+                }
+                return super.getMovementFlags(rv, vh);
+            }
+
+            @Override
+            public boolean onMove(RecyclerView rv, RecyclerView.ViewHolder vh,
+                                  RecyclerView.ViewHolder target) {
+                int from = vh.getBindingAdapterPosition();
+                int to = target.getBindingAdapterPosition();
+                if (from <= 0 || to <= 0 || from == to || playlists == null
+                        || from >= playlists.size() || to >= playlists.size()) {
+                    return false;
+                }
+                // 同步内存顺序，否则松手重绑会闪回旧序
+                PlaylistStore.Playlist moved = playlists.remove(from);
+                playlists.add(to, moved);
+                if (playlistAdapter != null) {
+                    playlistAdapter.notifyItemMoved(from, to);
+                }
+                return true;
+            }
+
+            @Override
+            public void onSwiped(RecyclerView.ViewHolder vh, int direction) {
+                // 不支持滑动（删除走行首"更多"菜单，避免误删歌单）
+            }
+
+            @Override
+            public void clearView(RecyclerView rv, RecyclerView.ViewHolder vh) {
+                super.clearView(rv, vh);
+                persistPlaylistOrder(); // 松手落库
+            }
+        });
+        plTouchHelper.attachToRecyclerView(playlistRv);
+    }
+
+    /** 拖动结束：手动顺序落库，并把排序态切到"手动"（否则下次重读又按字段/默认序排） */
+    private void persistPlaylistOrder() {
+        if (playlists == null) {
+            return;
+        }
+        List<String> ids = new ArrayList<>();
+        for (PlaylistStore.Playlist p : playlists) {
+            if (p != null && !PlaylistStore.isFavorite(p)) {
+                ids.add(p.id);
+            }
+        }
+        PlaylistStore.saveOrder(this, ids);
+        plSortField = PL_SORT_NONE;
+        plSortAsc = true;
+        savePlSortPref();
     }
 
     /** 新建歌单弹窗 */
@@ -2783,6 +2919,24 @@ public class MainActivity extends AppCompatActivity
                 h.check.setBackground(cbBg);
                 h.more.setVisibility(View.GONE);
                 h.heartbeat.setVisibility(View.GONE);
+                // 拖动把手：收藏歌单不给（恒置顶不可拖）；只从把手起拖，
+                // 点行仍然是"勾选"，两者靠把手/整行分区不冲突
+                if (isFav) {
+                    h.drag.setVisibility(View.GONE);
+                    h.drag.setOnTouchListener(null);
+                } else {
+                    h.drag.setVisibility(View.VISIBLE);
+                    h.drag.setOnTouchListener(new View.OnTouchListener() {
+                        @Override
+                        public boolean onTouch(View v, android.view.MotionEvent e) {
+                            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                                    && plTouchHelper != null) {
+                                plTouchHelper.startDrag(h);
+                            }
+                            return false;
+                        }
+                    });
+                }
                 h.itemView.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2805,6 +2959,9 @@ public class MainActivity extends AppCompatActivity
                 });
             } else {
                 h.check.setVisibility(View.GONE);
+                // 复用修复：多选态把把手显示过，回常态必须显式隐藏并摘掉监听
+                h.drag.setVisibility(View.GONE);
+                h.drag.setOnTouchListener(null);
                 h.itemView.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2858,6 +3015,7 @@ public class MainActivity extends AppCompatActivity
         ImageView iconBadge; // 方案A：右下角小白心角标（item_playlist_icon_badge）
         ImageView heartbeat; // 心动按钮（仅 favorite：随机播放喜欢的音乐）
         ImageView check; // 多选勾选圈（item_playlist_check，盖封面右上角）
+        ImageView drag;  // 拖动排序把手（item_playlist_drag，仅多选/排序态显示）
         com.google.android.material.imageview.ShapeableImageView cover;
 
         PlaylistVH(View v) {
@@ -2871,6 +3029,7 @@ public class MainActivity extends AppCompatActivity
             iconBadge = v.findViewById(R.id.item_playlist_icon_badge);
             heartbeat = v.findViewById(R.id.item_playlist_heartbeat);
             check = v.findViewById(R.id.item_playlist_check);
+            drag = v.findViewById(R.id.item_playlist_drag);
         }
     }
 
@@ -2896,6 +3055,14 @@ public class MainActivity extends AppCompatActivity
             playlistAdapter.notifyDataSetChanged();
         }
         updatePlSelectCount();
+        // 首次进入给一句用法提示：这个态身兼两职（勾选批量导出 / 拖把手手动排序）
+        android.content.SharedPreferences sp =
+                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
+        if (!sp.getBoolean(KEY_PL_DRAG_HINT, false)) {
+            sp.edit().putBoolean(KEY_PL_DRAG_HINT, true).apply();
+            Toast.makeText(this, "拖动右侧把手可手动排序；勾选可批量导出",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** 退出多选（恢复常态标题栏；返回键/取消/切主页/导出完成都走这） */

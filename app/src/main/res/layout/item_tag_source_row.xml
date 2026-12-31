@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 在线标签匹配页：单个音源开关行（照抄设置页原来的那几行，样式一字不差）。
+     三种形态靠 Java 控制：
+       - 可配地址源：副标题 = 当前生效地址，点整行弹地址编辑（有 selectableItemBackground）
+       - 双能力源（酷狗/酷我）：副标题 =「标签与歌词分域接入」
+       - 其余：副标题整行收起（GONE） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:id="@+id/tag_source_row">
+
+    <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="15sp"
+                android:textColor="@color/white"
+                android:id="@+id/tag_source_name"/>
+
+        <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="11sp"
+                android:textColor="@color/grey_light"
+                android:id="@+id/tag_source_sub"/>
+    </LinearLayout>
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+            android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:id="@+id/tag_source_switch"/>
+</LinearLayout>

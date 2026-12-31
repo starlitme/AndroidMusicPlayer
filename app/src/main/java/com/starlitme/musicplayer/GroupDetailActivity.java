@@ -8,13 +8,10 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.IBinder;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -48,7 +45,9 @@ public class GroupDetailActivity extends AppCompatActivity
     private boolean bound = false;
     private LocalMusicAdapter adapter;
     private RecyclerView rv;
-    private TextView playAllText, sortBtn, titleTv, countTv;
+    private TextView playAllText, titleTv, countTv;
+    /** 排序图标按钮（卡片首行那份实例；非默认排序染红，字段/方向见菜单红字项） */
+    private ImageView sortBtn;
     /** 组索引快照（进页时 musicList 真实索引集） */
     private List<Integer> groupIndexes;
     /** 取色渐变背景根容器 + 标题栏渐显控件（歌单详情页同款）。
@@ -71,15 +70,15 @@ public class GroupDetailActivity extends AppCompatActivity
     private int themeTopColor;
     // ===== 吸顶播放全部行（滑上去钉在标题栏下） =====
     private View stickyBar;
-    private TextView stickyPlayAllTv, stickySortTv;
+    private TextView stickyPlayAllTv;
+    private ImageView stickySortTv;
     private View stickyRow;
     // ===== 迷你播放栏 =====
-    private View miniBar;
-    private android.widget.ImageView playIv, qualityIv;
-    private android.widget.TextView songTv, singerTv, qualityTv;
-    private com.google.android.material.imageview.ShapeableImageView miniCoverIv;
-    private View miniVinyl;
-    private ObjectAnimator miniSpin;
+    /** 悬浮迷你播放栏：布局共用 view_floating_mini_bar，绑定逻辑统一在 MiniBarController。
+     *  组内页没有底部导航 → 胶囊贴底 16dp（主页避开悬浮导航的 72dp 在此不适用） */
+    private MiniBarController miniBar;
+    /** 迷你栏胶囊距屏底 dp（本页无底部导航） */
+    private static final int MINI_BAR_BOTTOM_PADDING_DP = 16;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
@@ -94,12 +93,17 @@ public class GroupDetailActivity extends AppCompatActivity
         public void onServiceDisconnected(ComponentName name) {
             musicService = null;
             bound = false;
+            // 服务没了：迷你栏按钮的点击目标一并清空，避免点到已死实例
+            miniBar.bind(null);
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 沉浸式窗口：状态栏透明，让页面顶部的取色渐变一直铺到屏幕物理顶
+        //（与播放页 updateImmersiveWindow 同一手法）
+        setupImmersiveWindow();
         // 返回键：多选态优先退出（OnBackPressedCallback；targetSdk 33+ 预测性
         // 返回下废弃的 onBackPressed 不再回调）
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
@@ -219,8 +223,11 @@ public class GroupDetailActivity extends AppCompatActivity
             }
         });
 
-        // 排序按钮文案与持久化偏好一致（组内排序可独立调整，退出不回写主页）
-        applySortFromPref();
+        // 组内列表固定以「默认序」进入：其它排序只是本页临时态，退出/重进即恢复。
+        //（原实现是 applySortFromPref()——会继承主页的排序偏好，主页按名称/歌手排时
+        //  进组内页也不是默认序；组内也不写 SP，主页偏好不被本页染）
+        adapter.setSort(LocalMusicAdapter.SORT_NONE, true);
+        updateSortLabel();
         // 初始背景：无封面退组类型兑底色；bind 时取色渐变替换
         applyCoverTheme(null);
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
@@ -258,55 +265,10 @@ public class GroupDetailActivity extends AppCompatActivity
 
     /** 迷你播放栏（与主页同款共享布局）：绑定按钮/手势/跑马灯/旋转 */
     private void initMiniBar() {
-        miniBar = findViewById(R.id.group_detail_mini_bar);
-        View bar = miniBar != null ? miniBar : findViewById(R.id.mini_bar);
-        // 组内页无底部导航：悬浮胶囊贴底 16dp 即可（默认 72 是为避开底部导航设计）
-        if (miniBar != null && miniBar instanceof android.widget.FrameLayout) {
-            miniBar.setPaddingRelative(
-                    miniBar.getPaddingStart(), miniBar.getPaddingTop(),
-                    miniBar.getPaddingEnd(), (int) (16 * getResources().getDisplayMetrics().density));
-        }
-        playIv = bar.findViewById(R.id.mini_bar_play);
-        qualityIv = bar.findViewById(R.id.mini_bar_quality_icon);
-        qualityTv = bar.findViewById(R.id.mini_bar_quality_text);
-        songTv = bar.findViewById(R.id.mini_bar_song);
-        singerTv = bar.findViewById(R.id.mini_bar_singer);
-        miniCoverIv = bar.findViewById(R.id.mini_bar_cover);
-        miniVinyl = bar.findViewById(R.id.mini_bar_vinyl);
-        // 旋转中的黑胶加硬件层缓存：否则每帧重绘整块半透明胶囊+其下的列表
-        MiniBarUtil.cacheForRotation(miniVinyl);
-        songTv.setSelected(true);
-        singerTv.setSelected(true);
-        miniSpin = ObjectAnimator.ofFloat(miniVinyl, View.ROTATION, 0f, 360f);
-        miniSpin.setDuration(10000);
-        miniSpin.setInterpolator(new LinearInterpolator());
-        miniSpin.setRepeatCount(ValueAnimator.INFINITE);
-        miniSpin.setRepeatMode(ValueAnimator.RESTART);
-        playIv.setOnClickListener(this);
-        bar.findViewById(R.id.mini_bar_next).setOnClickListener(this);
-        bar.findViewById(R.id.mini_bar_playlist).setOnClickListener(this);
-        // 点击迷你栏进播放页；左右滑切歌（与主页同款手势参数）
-        bar.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(GroupDetailActivity.this, NowPlayingActivity.class));
-            }
-        });
-        bar.setOnTouchListener(new MiniBarSwipeListener(new MiniBarSwipeListener.Callback() {
-            @Override
-            public void onSwipeNext() {
-                if (musicService != null) {
-                    musicService.next();
-                }
-            }
-
-            @Override
-            public void onSwipePrevious() {
-                if (musicService != null) {
-                    musicService.previous();
-                }
-            }
-        }, getResources().getDisplayMetrics().density));
+        // 控件绑定/播放暂停/下一首/播放列表面板/黑胶旋转/滑动切歌/点击进播放页
+        // 全部收在 MiniBarController（四页共用；本页只管底距 16dp）
+        miniBar = new MiniBarController(this, R.id.group_detail_mini_bar,
+                MINI_BAR_BOTTOM_PADDING_DP);
     }
 
     /** 当前展示顺序的曲目列表（经排序/过滤后的组内序列），供整队重建用 */
@@ -323,19 +285,6 @@ public class GroupDetailActivity extends AppCompatActivity
             }
         }
         return out;
-    }
-
-    /** 回读全局排序偏好作为组内初始排序（与主页一致的体验） */
-    private void applySortFromPref() {
-        android.content.SharedPreferences sp =
-                getSharedPreferences(MusicService.PREFS_NAME, MODE_PRIVATE);
-        int field = sp.getInt("sort_field", LocalMusicAdapter.SORT_NONE);
-        boolean asc = sp.getBoolean("sort_asc", true);
-        if (field < LocalMusicAdapter.SORT_NONE || field > LocalMusicAdapter.SORT_DATE) {
-            field = LocalMusicAdapter.SORT_NONE;
-        }
-        adapter.setSort(field, asc);
-        updateSortLabel();
     }
 
     private void refreshUi() {
@@ -363,24 +312,8 @@ public class GroupDetailActivity extends AppCompatActivity
         if (headerAdapter != null) {
             headerAdapter.notifyDataSetChanged();
         }
-        // 迷你栏同步（进页时当前曲目/播放态/封面）
-        updateMiniBarTrack();
-        onPlaybackChanged(musicService.isPlaying());
-        applyMiniCover(musicService.getCurrentCover());
-    }
-
-    private void applyMiniCover(Bitmap cover) {
-        if (miniCoverIv == null) {
-            return;
-        }
-        if (cover != null) {
-            miniCoverIv.setImageBitmap(cover);
-        } else {
-            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
-        }
-        // 黑胶有硬件层缓存：封面变了要让缓存层重录，否则旋转的仍是旧图
-        MiniBarUtil.refreshLayer(miniVinyl);
+        // 迷你栏同步（进页时当前曲目/播放态/封面）：一次全量同步
+        miniBar.bind(musicService);
     }
 
     private void updatePlayAllText() {
@@ -391,9 +324,30 @@ public class GroupDetailActivity extends AppCompatActivity
 
     // ==================== 沉浸头部（歌单详情页同款） ====================
 
+    /**
+     * 沉浸式窗口：状态栏透明 + 内容铺到状态栏之下（LAYOUT_FULLSCREEN 系标志），
+     * 页面顶部的取色渐变因此一直延伸到屏幕物理顶，状态栏不再是一条割裂的固定色带。
+     *
+     * 为什么必须这么做（而不是给状态栏 setStatusBarColor）：本项目 targetSdk 36，
+     * Android 15+ 强制边到边，setStatusBarColor 已是空操作、状态栏恒定透明——
+     * 真正决定状态栏区域观感的是"根布局背景"与"内容是否铺上去"。播放页早已按这个
+     * 方式处理（NowPlayingActivity.updateImmersiveWindow），此处对齐同一做法。
+     *
+     * 根布局仍是 fitsSystemWindows=true：内容自己避让状态栏（标题栏不会顶到图标下面），
+     * 只是状态栏那条区域现在由页面背景色填充，视觉与页面连成一体。
+     */
+    private void setupImmersiveWindow() {
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
     /** 播放全部行 ViewHolder（卡片首行：红渐变圆键+文案+排序，文字随日夜双态） */
     private static class PlayAllVH extends RecyclerView.ViewHolder {
-        final TextView playAllTv, sortTv;
+        final TextView playAllTv;
+        final ImageView sortTv;
         final View row;
 
         PlayAllVH(View v) {
@@ -575,6 +529,9 @@ public class GroupDetailActivity extends AppCompatActivity
                     GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, card}));
         }
         themeTopColor = top;
+        // 窗口背景跟随页面顶部色：状态栏是透明的，它那条区域露出的就是窗口背景，
+        // 不跟着变的话页面顶部再好看，状态栏也是一条割裂的固定色带
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(top));
     }
 
     private static int mixWhite(int color, float keep) {
@@ -656,80 +613,58 @@ public class GroupDetailActivity extends AppCompatActivity
         }
     }
 
-    /** 排序按钮文案（与主页同规则但独立实例）；卡片内与吸顶行两处同步 */
+    /** 排序按钮状态（卡片首行与吸顶行两处同步）：非默认排序染主题红，字段/方向见菜单红字项 */
     private void updateSortLabel() {
-        switch (adapter.getSortField()) {
-            case LocalMusicAdapter.SORT_TITLE:
-                setSortText("排序：名称" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            case LocalMusicAdapter.SORT_ARTIST:
-                setSortText("排序：歌手" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            case LocalMusicAdapter.SORT_DATE:
-                setSortText("排序：时间" + (adapter.isSortAsc() ? "↑" : "↓"));
-                break;
-            default:
-                setSortText("排序：默认");
-        }
+        boolean custom = adapter != null
+                && adapter.getSortField() != LocalMusicAdapter.SORT_NONE;
+        SortMenu.tintSortIcon(this, sortBtn, custom);
+        SortMenu.tintSortIcon(this, stickySortTv, custom);
     }
 
-    /** 排序文案同时写入卡片内与吸顶行两处 */
-    private void setSortText(String text) {
-        if (sortBtn != null) {
-            sortBtn.setText(text);
-        }
-        if (stickySortTv != null) {
-            stickySortTv.setText(text);
-        }
-    }
-
-    /** 三个排序菜单（组内独立，不写 SP——主页偏好不被动染） */
+    /** 排序菜单（组内独立，不写 SP——主页偏好不被动染）：默认/名称/歌手/时间；
+     *  当前项红字标出；点当前项切升降序 */
     private void showSortMenu(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 0, 0, "默认顺序"
-                + (adapter.getSortField() == LocalMusicAdapter.SORT_NONE ? "（当前）" : ""));
-        pm.getMenu().add(0, 1, 1, sortLabel(LocalMusicAdapter.SORT_TITLE, "名称"));
-        pm.getMenu().add(0, 2, 2, sortLabel(LocalMusicAdapter.SORT_ARTIST, "歌手"));
-        pm.getMenu().add(0, 3, 3, sortLabel(LocalMusicAdapter.SORT_DATE, "时间"));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+        if (adapter == null) {
+            return;
+        }
+        final int field = adapter.getSortField();
+        final String dir = adapter.isSortAsc() ? " ↑" : " ↓";
+        String[] labels = {
+                "默认",
+                field == LocalMusicAdapter.SORT_TITLE ? "名称" + dir : "名称",
+                field == LocalMusicAdapter.SORT_ARTIST ? "歌手" + dir : "歌手",
+                field == LocalMusicAdapter.SORT_DATE ? "时间" + dir : "时间",
+        };
+        int active = field == LocalMusicAdapter.SORT_TITLE ? 1
+                : field == LocalMusicAdapter.SORT_ARTIST ? 2
+                : field == LocalMusicAdapter.SORT_DATE ? 3 : 0;
+        SortMenu.show(this, anchor, labels, active, new SortMenu.OnPick() {
             @Override
-            public boolean onMenuItemClick(MenuItem item) {
-                int field;
+            public void onPick(int index) {
+                int f;
                 boolean asc;
-                switch (item.getItemId()) {
+                switch (index) {
                     case 0:
-                        field = LocalMusicAdapter.SORT_NONE;
+                        f = LocalMusicAdapter.SORT_NONE;
                         asc = true;
                         break;
                     case 2:
-                        field = LocalMusicAdapter.SORT_ARTIST;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_ARTIST
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_ARTIST;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                     case 3:
-                        field = LocalMusicAdapter.SORT_DATE;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_DATE
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_DATE;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                     default:
-                        field = LocalMusicAdapter.SORT_TITLE;
-                        asc = adapter.getSortField() != LocalMusicAdapter.SORT_TITLE
-                                || !adapter.isSortAsc();
+                        f = LocalMusicAdapter.SORT_TITLE;
+                        asc = field != f || !adapter.isSortAsc();
                         break;
                 }
-                adapter.setSort(field, asc);
+                adapter.setSort(f, asc);
                 updateSortLabel();
-                return true;
             }
         });
-        pm.show();
-    }
-
-    private String sortLabel(int field, String label) {
-        if (adapter.getSortField() != field) {
-            return label;
-        }
-        return label + (adapter.isSortAsc() ? " ↑（当前）" : " ↓（当前）");
     }
 
     /** 三点菜单（与主页同款） */
@@ -817,19 +752,7 @@ public class GroupDetailActivity extends AppCompatActivity
             case R.id.group_select_cancel:
                 exitSelectMode();
                 break;
-            case R.id.mini_bar_play:
-                if (musicService != null) {
-                    musicService.playPause();
-                }
-                break;
-            case R.id.mini_bar_next:
-                if (musicService != null) {
-                    musicService.next();
-                }
-                break;
-            case R.id.mini_bar_playlist:
-                PlaylistPopup.show(this, musicService);
-                break;
+            // 迷你栏三个按钮的点击已由 MiniBarController 直接挂监听，不走这里
             default:
                 break;
         }
@@ -940,26 +863,14 @@ public class GroupDetailActivity extends AppCompatActivity
     @Override
     public void onTrackChanged(int position) {
         adapter.setCurrentPlaying(position);
-        updateMiniBarTrack();
+        miniBar.onTrackChanged(position);
     }
 
     @Override
     public void onPlaybackChanged(boolean playing) {
         adapter.setPlaying(playing);
-        if (playIv != null) {
-            playIv.setImageResource(playing ? R.drawable.ic_wyy_pause : R.drawable.ic_wyy_play);
-        }
-        if (miniSpin != null) {
-            if (playing) {
-                if (miniSpin.isStarted()) {
-                    miniSpin.resume();
-                } else {
-                    miniSpin.start();
-                }
-            } else if (miniSpin.isStarted()) {
-                miniSpin.pause();
-            }
-        }
+        // 迷你栏（播放/暂停图标 + 黑胶旋转）统一由 MiniBarController 处理
+        miniBar.onPlaybackChanged(playing);
     }
 
     @Override
@@ -975,36 +886,7 @@ public class GroupDetailActivity extends AppCompatActivity
 
     @Override
     public void onCoverLoaded(Bitmap cover) {
-        if (cover != null) {
-            miniCoverIv.setImageBitmap(cover);
-        } else {
-            // 迷你栏无封面回退：专用小图素材（播放页大封面用 wyy_cover_blank）
-            miniCoverIv.setImageResource(R.drawable.wyy_cover_blank_small);
-        }
-    }
-
-    /** 迷你栏曲目信息同步（进页/切歌） */
-    private void updateMiniBarTrack() {
-        if (musicService == null) {
-            return;
-        }
-        LocalMusicBean bean = musicService.getCurrentTrack();
-        if (bean != null && songTv != null) {
-            songTv.setText(bean.getSong());
-            singerTv.setText(bean.getSinger());
-            String q = bean.getQuality();
-            boolean hasQ = q != null && !q.isEmpty();
-            qualityIv.setVisibility(hasQ && ("Hi-Res".equals(q) || "无损".equals(q) || "320K".equals(q))
-                    ? View.VISIBLE : View.GONE);
-            qualityTv.setVisibility(hasQ && !("Hi-Res".equals(q) || "无损".equals(q) || "320K".equals(q))
-                    ? View.VISIBLE : View.GONE);
-            if (qualityIv.getVisibility() == View.VISIBLE) {
-                qualityIv.setImageResource("Hi-Res".equals(q) ? R.drawable.ic_wyy_hires
-                        : "无损".equals(q) ? R.drawable.ic_wyy_sq : R.drawable.ic_wyy_hq);
-            } else if (hasQ) {
-                qualityTv.setText(q);
-            }
-        }
+        miniBar.onCoverLoaded(cover);
     }
 
     @Override
@@ -1045,6 +927,8 @@ public class GroupDetailActivity extends AppCompatActivity
             unbindService(connection);
             bound = false;
         }
+        // 取消黑胶旋转动画并解绑手势，避免 Animator 持有已销毁 View
+        miniBar.destroy();
         super.onDestroy();
     }
 }

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页 ③：单条权限。
+     上行：权限常量名（等宽观感、主文字）+ 右侧版本/可选性小标签；
+     中行：中文名（这一页面向使用者，中文名比常量名更重要，故加粗稍大）；
+     下行：为什么需要这个权限（讲清用途，不写"为了更好体验"这类空话） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="20dp"
+        android:layout_marginRight="20dp"
+        android:layout_marginTop="14dp"
+        android:orientation="vertical">
+
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="14sp"
+                android:textColor="@color/white"
+                android:breakStrategy="high_quality"
+                android:id="@+id/perm_name"/>
+
+        <!-- 标签容器：无标签时整个 GONE（不占位） -->
+        <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone"
+                android:id="@+id/perm_tags"/>
+    </LinearLayout>
+
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="@color/white"
+            android:id="@+id/perm_cn"/>
+
+    <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:textColor="@color/grey_light"
+            android:lineSpacingExtra="3dp"
+            android:breakStrategy="high_quality"
+            android:id="@+id/perm_text"/>
+</LinearLayout>

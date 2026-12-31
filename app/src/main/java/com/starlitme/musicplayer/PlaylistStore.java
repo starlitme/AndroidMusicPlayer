@@ -131,6 +131,114 @@ public final class PlaylistStore {
         return out;
     }
 
+    // ==================== 手动排序（歌单页拖动） ====================
+
+    /** 手动排序的 id 序列（JSON 数组串）。未设置过 = 走原生序（收藏置顶 + 新建在前） */
+    private static final String KEY_PLAYLIST_ORDER = "playlist_order_json";
+
+    /** 读取手动排序 id 序列；未设置/为空返回 null（调用方据此显示"默认顺序"） */
+    public static List<String> loadOrder(Context c) {
+        String json = prefs(c).getString(KEY_PLAYLIST_ORDER, null);
+        if (json == null || json.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONArray arr = new JSONArray(json);
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                String id = arr.optString(i, "");
+                if (!id.isEmpty()) {
+                    out.add(id);
+                }
+            }
+            return out.isEmpty() ? null : out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 保存手动排序（默认歌单不参与、恒置顶；空序列也落盘，表示"已切到手动但无他项"） */
+    public static void saveOrder(Context c, List<String> ids) {
+        JSONArray arr = new JSONArray();
+        if (ids != null) {
+            for (String id : ids) {
+                if (id != null && !id.isEmpty()) {
+                    arr.put(id);
+                }
+            }
+        }
+        prefs(c).edit().putString(KEY_PLAYLIST_ORDER, arr.toString()).apply();
+    }
+
+    /** 清除手动排序：恢复原生序（收藏置顶 + 新建在前） */
+    public static void clearOrder(Context c) {
+        prefs(c).edit().remove(KEY_PLAYLIST_ORDER).apply();
+    }
+
+    /**
+     * 按手动排序重排（原地改 list）。
+     *  - 默认歌单：恒置顶第 0 行；
+     *  - 序列里有的：按序列顺序；
+     *  - 序列里没有的（新创建/新导入的歌单）：按创建时间倒序插在默认歌单之后
+     *    （与默认序的"新建在前"一致，不因为切了手动就沉到最底）。
+     * 未设置过手动排序时原样不动，返回 false。
+     */
+    public static boolean applySavedOrder(Context c, List<Playlist> list) {
+        List<String> order = loadOrder(c);
+        if (order == null || list == null || list.size() <= 1) {
+            return false;
+        }
+        final java.util.Map<String, Integer> pos = new java.util.HashMap<>();
+        for (int i = 0; i < order.size(); i++) {
+            pos.put(order.get(i), i);
+        }
+        Playlist fav = null;
+        List<Playlist> known = new ArrayList<>();
+        List<Playlist> fresh = new ArrayList<>();
+        for (Playlist p : list) {
+            if (p == null) {
+                continue;
+            }
+            if (isFavorite(p)) {
+                fav = p;
+            } else if (pos.containsKey(p.id)) {
+                known.add(p);
+            } else {
+                fresh.add(p);
+            }
+        }
+        if (known.isEmpty() && fresh.isEmpty()) {
+            return false;
+        }
+        java.util.Collections.sort(fresh, new java.util.Comparator<Playlist>() {
+            @Override
+            public int compare(Playlist a, Playlist b) {
+                int cmp = Long.compare(b.createdAt, a.createdAt); // 新建在前
+                if (cmp == 0) {
+                    cmp = nullSafe(a.name).compareTo(nullSafe(b.name));
+                }
+                return cmp;
+            }
+        });
+        java.util.Collections.sort(known, new java.util.Comparator<Playlist>() {
+            @Override
+            public int compare(Playlist a, Playlist b) {
+                return Integer.compare(pos.get(a.id), pos.get(b.id));
+            }
+        });
+        list.clear();
+        if (fav != null) {
+            list.add(fav);
+        }
+        list.addAll(fresh);
+        list.addAll(known);
+        return true;
+    }
+
+    private static String nullSafe(String s) {
+        return s == null ? "" : s;
+    }
+
     /** 修补默认歌单：永远存在且置顶（内存保证，随首次写操作自然落盘）：
      *  1. 已有固定 id 的歌单 → 移到首位；
      *  2. 没有但存在同名自建歌单（老数据） → 收编：改固定 id 并置顶（曲目保留）；

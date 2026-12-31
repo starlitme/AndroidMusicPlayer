@@ -1,0 +1,49 @@
+{
+  "intro": "本应用只申请为完成对应功能所必需的权限。各权限的用途、以及在不同 Android 版本上的差异，逐条说明如下。",
+  "sections": [
+    {
+      "title": "存储与媒体",
+      "subtitle": "扫描、播放与写入本机音视频文件",
+      "note": null,
+      "items": [
+        { "name": "READ_MEDIA_AUDIO", "cn": "读取音频文件", "tags": ["Android 13 及以上"], "text": "扫描并播放本机上的音乐文件。" },
+        { "name": "READ_EXTERNAL_STORAGE", "cn": "读取外部存储", "tags": ["Android 12 及以下"], "text": "老版本系统上读取音乐文件（新版本已被上面的音频权限取代）。" },
+        { "name": "READ_MEDIA_VIDEO", "cn": "读取视频文件", "tags": ["Android 13 及以上"], "text": "「片库」功能开启后扫描并播放本机视频。" },
+        { "name": "READ_MEDIA_VISUAL_USER_SELECTED", "cn": "读取你选中的媒体", "tags": ["Android 14 及以上"], "text": "仅访问你在系统授权框里手动选中的那部分视频，其它文件不可见。" },
+        { "name": "WRITE_EXTERNAL_STORAGE", "cn": "写入外部存储", "tags": ["Android 9 及以下", "安装包已限定版本上限"], "text": "在这些老系统的音乐文件里写入封面和标签。" }
+      ]
+    },
+    {
+      "title": "文件写入（标签编辑）",
+      "subtitle": "把编辑后的封面、歌词与标签保存回音频文件",
+      "note": "音乐标签（歌曲名、歌手、专辑、封面、歌词等）需要直接改写音频文件本身。Android 11 起系统限制应用访问存储中的任意文件，因此保存时可能引导你手动开启本权限；不开启则改用系统媒体库接口写入，速度较慢但功能可用。",
+      "items": [
+        { "name": "MANAGE_EXTERNAL_STORAGE", "cn": "管理所有文件", "tags": ["Android 11 及以上", "保存标签时才需要"], "text": "批量写回音频文件的标签与封面。" }
+      ]
+    },
+    {
+      "title": "播放与通知",
+      "subtitle": "退到后台或锁屏后仍能继续播放",
+      "note": null,
+      "items": [
+        { "name": "FOREGROUND_SERVICE", "cn": "前台服务", "tags": null, "text": "以播放服务的形式常驻，退出界面后音乐不被系统回收。" },
+        { "name": "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "cn": "媒体播放前台服务", "tags": ["Android 14 及以上"], "text": "向系统声明本前台服务用于媒体播放。" },
+        { "name": "POST_NOTIFICATIONS", "cn": "发送通知", "tags": ["Android 13 及以上"], "text": "显示通知栏媒体控制卡片（播放／暂停／上一首／下一首）。" }
+      ]
+    },
+    {
+      "title": "可选功能",
+      "subtitle": "仅在你主动开启对应功能时才会用到",
+      "note": null,
+      "items": [
+        { "name": "SYSTEM_ALERT_WINDOW", "cn": "在其他应用上层显示", "tags": ["可选功能", "状态栏歌词"], "text": "开启「状态栏歌词」后在其他界面之上显示歌词，未开启时不会申请。" },
+        { "name": "INTERNET", "cn": "访问网络", "tags": ["本应用唯一的联网权限"], "text": "在线标签匹配与在线歌词：你主动点击匹配时，才会把歌名、歌手等检索词发送给你所选定的音源。" }
+      ]
+    }
+  ],
+  "commitments": [
+    "本应用不收集、不上传你的任何个人信息与本地曲库数据。",
+    "在线标签匹配与在线歌词默认关闭；只有你主动使用该功能时，才会向所选音源发送检索用的歌名、歌手。",
+    "标签匹配的音源地址可在设置页查看与修改，你也可以随时逐个关闭。"
+  ]
+}

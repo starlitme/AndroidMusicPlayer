@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索结果的分组标题行（单曲 / 歌单 / 歌手 / 专辑 / 文件夹，文案带条数）。
+     左侧 13sp 次级灰字，与列表行同左内距 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/search_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingLeft="16dp"
+    android:paddingRight="16dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="6dp"
+    android:textSize="13sp"
+    android:textColor="@color/grey_light"
+    android:singleLine="true"/>

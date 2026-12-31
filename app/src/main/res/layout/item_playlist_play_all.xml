@@ -53,16 +53,16 @@
             android:layout_height="0dp"
             android:layout_weight="1"/>
 
-    <!-- 排序键（组内页同款样式）：13sp 灰字，文案由 Java 同步 -->
-    <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:text="排序：默认"
-            android:textSize="13sp"
-            android:textColor="@color/grey_light"
+    <!-- 排序：图标按钮（组内页同款；当前序由菜单红字项标出，非默认排序图标染红） -->
+    <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
+            android:src="@drawable/ic_ms_sort"
+            android:tint="@color/back_icon"
+            android:padding="4dp"
             android:background="?attr/selectableItemBackground"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
+            android:contentDescription="排序"
             android:id="@+id/ppa_sort"/>
 </LinearLayout>

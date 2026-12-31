@@ -70,23 +70,8 @@
                         android:textSize="13sp"
                         android:textColor="@color/grey_light"/>
 
-                <!-- 排序入口：点一下进入「拖动排序」态（行尾出现把手、三点隐藏），
-                     再点一下保存并退出。用拖动把手图标做按钮，语义直白 -->
-                <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginLeft="6dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:id="@+id/pldetail_reorder">
-
-                    <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_drag_handle"
-                            android:tint="@color/white"
-                            android:contentDescription="@null"/>
-                </FrameLayout>
+                <!-- 旧「拖动排序」入口按钮已去掉：拖动排序改为长按曲目行进入
+                     （多选/手动排序合并态，行尾出现把手） -->
             </LinearLayout>
 
             <!-- 多选态（默认隐藏；长按曲目进入，批量移出歌单）：
@@ -234,17 +219,17 @@
                     android:layout_height="0dp"
                     android:layout_weight="1"/>
 
-            <!-- 吸顶行排序键（与卡片首行双入口同步，组内页同款样式） -->
-            <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center_vertical"
-                    android:text="排序：默认"
-                    android:textSize="13sp"
-                    android:textColor="@color/grey_light"
+            <!-- 吸顶行排序：图标按钮（与卡片首行双入口同步，组内页同款） -->
+            <ImageView
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginLeft="4dp"
+                    android:layout_marginRight="4dp"
+                    android:src="@drawable/ic_ms_sort"
+                    android:tint="@color/back_icon"
+                    android:padding="4dp"
                     android:background="?attr/selectableItemBackground"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
+                    android:contentDescription="排序"
                     android:id="@+id/pl_sticky_sort"/>
         </LinearLayout>
 

@@ -127,4 +127,18 @@
             android:tint="@color/grey_light"
             android:contentDescription="@null"
             android:id="@+id/item_playlist_more"/>
+
+    <!-- 拖动排序把手：与三点**同槽位**、互斥显示——多选/排序态出现把手、
+         常态隐藏（复用 holder 时按态显式恢复）。只从把手能起拖，避免与
+         "点行=勾选"抢手势；默认歌单（我喜欢的音乐）那行不给把手：
+         它必须恒置顶第 0 行（红心/心动/多选导出跳过都依赖这个位置） -->
+    <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:padding="8dp"
+            android:src="@drawable/ic_drag_handle"
+            android:tint="@color/grey_light"
+            android:visibility="gone"
+            android:contentDescription="@null"
+            android:id="@+id/item_playlist_drag"/>
 </LinearLayout>

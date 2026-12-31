@@ -278,11 +278,12 @@
                   android:id="@+id/settings_sw_tagedit" />
       </LinearLayout>
 
-      <!-- 在线标签匹配（并入“标签”区，取消独立标题）：折叠配置，同状态栏
-           歌词的“配置”折叠模式；标签与歌词共用一套源——选中歌曲候选后自动
-           拉歌词：QQ/网易云/酷我候选自带平台 id 直取歌词；iTunes/Deezer/酷狗
-           候选走酷狗歌词搜索兑底，lrclib 再兑底（lrclib 仅歌词不作标签源）。
-           行风格与歌曲信息编辑入口一致（可点击行），右边箭头与配置折叠同款 -->
+      <!-- 在线标签匹配（并入“标签”区，取消独立标题）：点整行进独立页。
+           标签与歌词共用一套源——选中歌曲候选后自动拉歌词：QQ/网易云/酷我候选
+           自带平台 id 直取歌词；iTunes/Deezer/酷狗候选走酷狗歌词搜索兑底，
+           lrclib 再兑底（lrclib 仅歌词不作标签源）。
+           原先是在本页就地折叠展开 8 条源开关，功能一多设置页要滚很久，
+           故改为独立页（源开关与地址回显都在那一页，见 TagMatchActivity） -->
       <LinearLayout
               android:layout_width="match_parent"
               android:layout_height="44dp"
@@ -291,7 +292,7 @@
               android:background="?attr/selectableItemBackground"
               android:paddingLeft="16dp"
               android:paddingRight="16dp"
-              android:id="@+id/settings_match_cfg_toggle">
+              android:id="@+id/settings_row_tag_match">
 
           <TextView
                   android:layout_width="0dp"
@@ -306,352 +307,9 @@
                   android:layout_height="16dp"
                   android:src="@drawable/ic_arrow_right"
                   android:tint="@color/grey_light"
-                  android:id="@+id/settings_match_cfg_arrow"
                   android:contentDescription="@null"/>
       </LinearLayout>
 
-     <!-- 折叠配置区：七条源开关（iTunes/QQ音乐/网易云/Deezer/酷狗/酷我/lrclib）。
-          可配地址的源点行弹地址编辑；酷狗/酷我为搜索+下载多域复合接口不支持自定地址 -->
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="wrap_content"
-             android:orientation="vertical"
-             android:id="@+id/settings_match_cfg"
-             android:visibility="gone">
-
-     <TextView
-             android:layout_width="wrap_content"
-             android:layout_height="wrap_content"
-             android:layout_marginLeft="16dp"
-             android:layout_marginRight="16dp"
-             android:layout_marginTop="4dp"
-             android:text="点行可修改源地址，空串恢复默认"
-             android:textSize="12sp"
-             android:textColor="@color/grey_light"/>
-
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="56dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_row_match_itunes">
-
-         <LinearLayout
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:orientation="vertical">
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:text="iTunes"
-                     android:textSize="15sp"
-                     android:textColor="@color/white"/>
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:layout_marginTop="1dp"
-                     android:singleLine="true"
-                     android:ellipsize="end"
-                     android:textSize="11sp"
-                     android:textColor="@color/grey_light"
-                     android:id="@+id/settings_tv_match_itunes_url"/>
-         </LinearLayout>
-
-         <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                 android:layout_width="wrap_content"
-                 android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_itunes" />
-     </LinearLayout>
-
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="56dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_row_match_qq">
-
-         <LinearLayout
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:orientation="vertical">
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:text="QQ音乐"
-                     android:textSize="15sp"
-                     android:textColor="@color/white"/>
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:layout_marginTop="1dp"
-                     android:singleLine="true"
-                     android:ellipsize="end"
-                     android:textSize="11sp"
-                     android:textColor="@color/grey_light"
-                     android:id="@+id/settings_tv_match_qq_url"/>
-         </LinearLayout>
-
-         <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                 android:layout_width="wrap_content"
-                 android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_qq" />
-     </LinearLayout>
-
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="56dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_row_match_wy">
-
-         <LinearLayout
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:orientation="vertical">
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:text="网易云"
-                     android:textSize="15sp"
-                     android:textColor="@color/white"/>
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:layout_marginTop="1dp"
-                     android:singleLine="true"
-                     android:ellipsize="end"
-                     android:textSize="11sp"
-                     android:textColor="@color/grey_light"
-                     android:id="@+id/settings_tv_match_wy_url"/>
-         </LinearLayout>
-
-         <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                 android:layout_width="wrap_content"
-                 android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_wy" />
-     </LinearLayout>
-
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="56dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_row_match_deezer">
-
-         <LinearLayout
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:orientation="vertical">
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:text="Deezer"
-                     android:textSize="15sp"
-                     android:textColor="@color/white"/>
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:layout_marginTop="1dp"
-                     android:singleLine="true"
-                     android:ellipsize="end"
-                     android:textSize="11sp"
-                     android:textColor="@color/grey_light"
-                     android:id="@+id/settings_tv_match_deezer_url"/>
-         </LinearLayout>
-
-         <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                 android:layout_width="wrap_content"
-                 android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_deezer" />
-     </LinearLayout>
-
-     <!-- MusicBrainz：官方开放免key 源（默认关，需在设置手动开启；
-          限速约 1 次/秒，频繁搜索可能 503 静默降级） -->
-     <LinearLayout
-             android:layout_width="match_parent"
-             android:layout_height="56dp"
-             android:orientation="horizontal"
-             android:gravity="center_vertical"
-             android:paddingLeft="16dp"
-             android:paddingRight="16dp"
-             android:id="@+id/settings_row_match_mb">
-
-         <LinearLayout
-                 android:layout_width="0dp"
-                 android:layout_height="wrap_content"
-                 android:layout_weight="1"
-                 android:orientation="vertical">
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:text="MusicBrainz"
-                     android:textSize="15sp"
-                     android:textColor="@color/white"/>
-
-             <TextView
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
-                     android:layout_marginTop="1dp"
-                     android:singleLine="true"
-                     android:ellipsize="end"
-                     android:textSize="11sp"
-                     android:textColor="@color/grey_light"
-                     android:id="@+id/settings_tv_match_mb_url"/>
-         </LinearLayout>
-
-         <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                 android:layout_width="wrap_content"
-                 android:layout_height="wrap_content"
-                 android:id="@+id/settings_sw_match_mb" />
-     </LinearLayout>
-
-      <LinearLayout
-              android:layout_width="match_parent"
-              android:layout_height="56dp"
-              android:orientation="horizontal"
-              android:gravity="center_vertical"
-              android:paddingLeft="16dp"
-              android:paddingRight="16dp"
-              android:id="@+id/settings_row_match_kugou">
-
-          <LinearLayout
-                  android:layout_width="0dp"
-                  android:layout_height="wrap_content"
-                  android:layout_weight="1"
-                  android:orientation="vertical">
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:text="酷狗"
-                      android:textSize="15sp"
-                      android:textColor="@color/white"/>
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="1dp"
-                      android:singleLine="true"
-                      android:ellipsize="end"
-                      android:textSize="11sp"
-                      android:textColor="@color/grey_light"
-                      android:text="标签与歌词分域接入"/>
-          </LinearLayout>
-
-          <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_kugou" />
-      </LinearLayout>
-
-      <LinearLayout
-              android:layout_width="match_parent"
-              android:layout_height="56dp"
-              android:orientation="horizontal"
-              android:gravity="center_vertical"
-              android:paddingLeft="16dp"
-              android:paddingRight="16dp"
-              android:id="@+id/settings_row_match_kuwo">
-
-          <LinearLayout
-                  android:layout_width="0dp"
-                  android:layout_height="wrap_content"
-                  android:layout_weight="1"
-                  android:orientation="vertical">
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:text="酷我"
-                      android:textSize="15sp"
-                      android:textColor="@color/white"/>
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="1dp"
-                      android:singleLine="true"
-                      android:ellipsize="end"
-                      android:textSize="11sp"
-                      android:textColor="@color/grey_light"
-                      android:text="标签与歌词分域接入"/>
-          </LinearLayout>
-
-          <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_kuwo" />
-      </LinearLayout>
-
-      <LinearLayout
-              android:layout_width="match_parent"
-              android:layout_height="56dp"
-              android:orientation="horizontal"
-              android:gravity="center_vertical"
-              android:paddingLeft="16dp"
-              android:paddingRight="16dp"
-              android:id="@+id/settings_row_match_lrclib">
-
-          <LinearLayout
-                  android:layout_width="0dp"
-                  android:layout_height="wrap_content"
-                  android:layout_weight="1"
-                  android:orientation="vertical">
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:text="lrclib 仅歌词"
-                      android:textSize="15sp"
-                      android:textColor="@color/white"/>
-
-              <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="1dp"
-                      android:singleLine="true"
-                      android:ellipsize="end"
-                      android:textSize="11sp"
-                      android:textColor="@color/grey_light"
-                      android:id="@+id/settings_tv_match_lrclib_url"/>
-          </LinearLayout>
-
-          <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:id="@+id/settings_sw_match_lrclib" />
-      </LinearLayout>
-
-      </LinearLayout><!-- settings_match_cfg 折叠区结束 -->
 
      <!-- ==================== 视频（后移：让出标签组的完整归拢） ==================== -->
      <TextView
@@ -808,8 +466,8 @@
                 android:id="@+id/settings_sw_sblrc" />
     </LinearLayout>
 
-    <!-- 配置折叠行：点按展开/收起以下调节项（默认收起）；箭头与“关于”区同款，展开时转 90° 朝下。
-         文字与其他设置项行统一白色（原 grey_light 与右侧辅助小字同色，观感像不可点的说明文字） -->
+    <!-- 配置入口：点整行进独立页（右侧箭头=可进入；原先是在本页就地折叠展开 12 个调节项，
+         折叠态还要额外存一份展开状态并在 onResume/onPause 反复同步，故改为独立页） -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="44dp"
@@ -818,7 +476,7 @@
             android:background="?attr/selectableItemBackground"
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
-            android:id="@+id/settings_sblrc_cfg_toggle">
+            android:id="@+id/settings_row_sblrc_cfg">
 
         <TextView
                 android:layout_width="0dp"
@@ -833,214 +491,7 @@
                 android:layout_height="16dp"
                 android:src="@drawable/ic_arrow_right"
                 android:tint="@color/grey_light"
-                android:id="@+id/settings_sblrc_cfg_arrow"
                 android:contentDescription="@null"/>
-    </LinearLayout>
-
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:id="@+id/settings_sblrc_cfg"
-            android:visibility="gone">
-
-    <!-- 位置：上下（Y）调节 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_tv_sblrc_y_label"
-                android:text="距顶部（4dp）"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"/>
-
-        <SeekBar
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_sb_sblrc_y"
-                android:max="80"
-                android:progress="4"/>
-    </LinearLayout>
-
-    <!-- 位置：左右边距调节 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_tv_sblrc_x_label"
-                android:text="左右边距（16dp）"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"/>
-
-        <SeekBar
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_sb_sblrc_x"
-                android:max="320"
-                android:progress="176"/>
-    </LinearLayout>
-
-    <!-- 宽度比例 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_tv_sblrc_w_label"
-                android:text="宽度（80%）"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"/>
-
-        <SeekBar
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_sb_sblrc_width"
-                android:max="70"
-                android:progress="50"/>
-    </LinearLayout>
-
-    <!-- 字号 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_tv_sblrc_f_label"
-                android:text="字号（13sp）"
-                android:textSize="13sp"
-                android:textColor="@color/grey_light"/>
-
-        <SeekBar
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_sb_sblrc_font"
-                android:max="12"
-                android:progress="3"/>
-    </LinearLayout>
-
-    <!-- 颜色 -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="文字颜色"
-                android:textSize="15sp"
-                android:textColor="@color/white"/>
-
-        <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:id="@+id/settings_colors_sblrc">
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FFE0E0E0"
-                    android:tag="sblrc_color_0"
-                    android:contentDescription="@null"/>
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FFE8857F"
-                    android:tag="sblrc_color_1"
-                    android:contentDescription="@null"/>
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FF64B5D6"
-                    android:tag="sblrc_color_2"
-                    android:contentDescription="@null"/>
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FF7BC496"
-                    android:tag="sblrc_color_3"
-                    android:contentDescription="@null"/>
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FF9575CD"
-                    android:tag="sblrc_color_4"
-                    android:contentDescription="@null"/>
-
-            <View
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="#FFD3A03B"
-                    android:tag="sblrc_color_5"
-                    android:contentDescription="@null"/>
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- 背景胶囊：开=悬浮条常驻半透明底（浅色壁纸/白色内容上文字更清晰）；
-         关=仅配置展开预览时显示（保留定位辅助） -->
-    <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp">
-
-        <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="背景胶囊"
-                android:textSize="15sp"
-                android:textColor="@color/white"/>
-
-        <com.google.android.material.materialswitch.MaterialSwitch
-                android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:id="@+id/settings_sw_sblrc_pill" />
-    </LinearLayout>
     </LinearLayout>
 
     <!-- 关于（音效区已并入“播放”，此处不再有独立音效标题） -->
@@ -1107,6 +558,35 @@
                 android:text="点击检查"
                 android:textSize="15sp"
                 android:textColor="@color/grey_light"/>
+    </LinearLayout>
+
+    <!-- 权限申请与使用情况说明：点整行进独立页（右侧箭头是「能进去」的提示，
+         与上面 GitHub/Gitee 行的展开箭头不同——那两个是原地展开，这个是跳页）。
+         放在「检查更新」之后：同属说明性/入口性信息，不打扰上面的功能开关区 -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:id="@+id/settings_row_permissions">
+
+        <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="权限申请与使用情况说明"
+                android:textSize="15sp"
+                android:textColor="@color/white"/>
+
+        <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/grey_light"
+                android:contentDescription="@null"/>
     </LinearLayout>
 
     <!-- 作者 -->

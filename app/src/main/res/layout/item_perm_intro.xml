@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页 ①：顶部引导语（为什么会有这一页 + 一句话总述） -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="20dp"
+        android:layout_marginRight="20dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginBottom="4dp"
+        android:textSize="12.5sp"
+        android:textColor="@color/grey_light"
+        android:lineSpacingExtra="4dp"
+        android:id="@+id/perm_intro"/>

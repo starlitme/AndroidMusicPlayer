@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 权限说明页 ④：分组补充说明（例如「标签写入为什么需要所有文件访问」）。
+     浅灰底块，与权限条目区分开；不写就不生成这一行 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="20dp"
+        android:layout_marginRight="20dp"
+        android:layout_marginTop="10dp"
+        android:padding="12dp"
+        android:background="@drawable/perm_note_bg"
+        android:textSize="12.5sp"
+        android:textColor="@color/grey_light"
+        android:lineSpacingExtra="3dp"
+        android:breakStrategy="high_quality"
+        android:id="@+id/perm_note"/>

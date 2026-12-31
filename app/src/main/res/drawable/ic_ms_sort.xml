@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Material Symbols · sort「排序」（开源，Apache 2.0）
+     pathData 为官方原始数据（400 weight 常规体），经 Iconify API 收录分发获取
+     ——与旁边的「新建」图标 ic_ms_add 同一来源、同一族（24dp 网格、同笔画粗细）：
+     https://api.iconify.design/material-symbols/sort.svg
+     三条递减横线是「排序」的通用语义；fill 默认 #FFFFFFFF，
+     实际颜色由使用处 android:tint / 代码 setImageTintList 指定 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3 18v-2h6v2zm0-5v-2h12v2zm0-5V6h18v2z"/>
+</vector>

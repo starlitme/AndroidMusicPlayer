@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 状态栏歌词设置页：从设置页「状态栏歌词」区进入。
+     view id 沿用原设置页里那套 settings_*_sblrc* 命名（代码逻辑原样搬过来即可）；
+     只有「启用」开关留在设置页，本页专管外观与位置调节。
+     打开本页期间会置位 StatusBarLrcService.KEY_SB_LRC_CFG_OPEN，让悬浮歌词临时显示
+     胶囊底便于定位（原先只有把折叠区展开时才这样，现在整页就是那个"展开态"） -->
+<LinearLayout
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:fitsSystemWindows="true"
+        android:background="@color/black_light">
+
+    <!-- 标题栏（与设置页/权限说明页同规格） -->
+    <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/black_light"
+            android:paddingLeft="13dp"
+            android:paddingRight="16dp">
+
+        <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:id="@+id/sblrc_back"
+                android:src="@drawable/ic_player_back"
+                android:tint="@color/back_icon"
+                android:contentDescription="@null"/>
+
+        <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:text="状态栏歌词"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="@color/white"/>
+    </LinearLayout>
+
+    <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"/>
+
+    <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none"
+            android:overScrollMode="never">
+
+        <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+            <!-- 位置：上下（Y）调节 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_tv_sblrc_y_label"
+                        android:text="距顶部（4dp）"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"/>
+
+                <SeekBar
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_sb_sblrc_y"
+                        android:max="80"
+                        android:progress="4"/>
+            </LinearLayout>
+
+            <!-- 位置：左右边距调节 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_tv_sblrc_x_label"
+                        android:text="左右边距（16dp）"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"/>
+
+                <SeekBar
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_sb_sblrc_x"
+                        android:max="320"
+                        android:progress="176"/>
+            </LinearLayout>
+
+            <!-- 宽度比例 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_tv_sblrc_w_label"
+                        android:text="宽度（80%）"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"/>
+
+                <SeekBar
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_sb_sblrc_width"
+                        android:max="70"
+                        android:progress="50"/>
+            </LinearLayout>
+
+            <!-- 字号 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_tv_sblrc_f_label"
+                        android:text="字号（13sp）"
+                        android:textSize="13sp"
+                        android:textColor="@color/grey_light"/>
+
+                <SeekBar
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_sb_sblrc_font"
+                        android:max="12"
+                        android:progress="3"/>
+            </LinearLayout>
+
+            <!-- 颜色 -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="文字颜色"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"/>
+
+                <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:id="@+id/settings_colors_sblrc">
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FFE0E0E0"
+                            android:tag="sblrc_color_0"
+                            android:contentDescription="@null"/>
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FFE8857F"
+                            android:tag="sblrc_color_1"
+                            android:contentDescription="@null"/>
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FF64B5D6"
+                            android:tag="sblrc_color_2"
+                            android:contentDescription="@null"/>
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FF7BC496"
+                            android:tag="sblrc_color_3"
+                            android:contentDescription="@null"/>
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FF9575CD"
+                            android:tag="sblrc_color_4"
+                            android:contentDescription="@null"/>
+
+                    <View
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginLeft="6dp"
+                            android:background="#FFD3A03B"
+                            android:tag="sblrc_color_5"
+                            android:contentDescription="@null"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 背景胶囊：开=悬浮条常驻半透明底（浅色壁纸/白色内容上文字更清晰）；
+                 关=仅在本页预览时显示（保留定位辅助） -->
+            <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="16dp"
+                    android:paddingRight="16dp">
+
+                <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="背景胶囊"
+                        android:textSize="15sp"
+                        android:textColor="@color/white"/>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                        android:theme="@style/ThemeOverlay.MusicPlayer.SwitchM3"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/settings_sw_sblrc_pill" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
