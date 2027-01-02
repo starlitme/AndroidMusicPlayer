@@ -163,9 +163,11 @@
                 android:id="@+id/group_detail_rv"/>
     </LinearLayout>
 
-    <!-- 吸顶播放全部行（滑上去后钉在标题栏下不消失，网易云同款）：
-         覆盖层不占布局位（根 FrameLayout 直接叠在 RecyclerView 顶上），
-         topMargin 57dp=标题栏 56dp+分隔线 1dp；背景卡片色实底+底线分隔 -->
+     <!-- 吸顶播放全部行（滑上去后钉在标题栏下不消失，网易云同款）：
+          覆盖层不占布局位（根 FrameLayout 直接叠在 RecyclerView 顶上），
+          topMargin 57dp=标题栏 56dp+分隔线 1dp 为基准值，Java 侧 applyStatusBarInset()
+          会再补上状态栏高度（吸顶条从屏幕物理顶算起，与内容列口径不同）；
+          背景卡片色实底+底线分隔 -->
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

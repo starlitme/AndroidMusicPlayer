@@ -392,6 +392,18 @@ public class GroupDetailActivity extends AppCompatActivity
             contentCol.setPadding(contentCol.getPaddingLeft(), top,
                     contentCol.getPaddingRight(), contentCol.getPaddingBottom());
         }
+        // 吸顶条与内容列同口径：它是根布局直接子项，topMargin 从屏幕物理顶算起，
+        // 而标题栏底边（内容列内 57dp）实际在 inset+57dp 处——这里补上状态栏高度，
+        // 吸顶条才钉在标题栏正下方而不是翘进状态栏里
+        if (stickyBar != null) {
+            android.widget.FrameLayout.LayoutParams lp =
+                    (android.widget.FrameLayout.LayoutParams) stickyBar.getLayoutParams();
+            int want = top + dp(57);
+            if (lp.topMargin != want) {
+                lp.topMargin = want;
+                stickyBar.setLayoutParams(lp);
+            }
+        }
     }
     /** 感知亮度（sRGB 加权，0=黑 1=白）：决定状态栏图标该黑还是该白 */
     private static float perceivedLuminance(int color) {
