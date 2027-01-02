@@ -392,6 +392,11 @@ public class MusicService extends MediaSessionService {
     private int pausePositionInSong = 0;
     /** 连续播放失败计数（文件损坏自动跳歌的循环保护；play 成功清零） */
     private int playFailCount = 0;
+    /** 预装载标记：冷启动/授权补扫的 selectWithoutPlay 只装载不出声，
+     *  装载期失败按“选中项不可用”静默处理（不 Toast、不自动跳歌）。
+     *  置位于 prepare 前，清除于三条路径：装载成功（READY）/显式播放
+     *  （playBean）/装载失败处理（onPlayerError） */
+    private volatile boolean preloadingItem = false;
     /** 前台服务已挂（通知自管；startForegroundOnce 挂/updateNotification 门槛） */
     private boolean inForeground = false;
     /** 随机模式已播历史（bean 引用集合，整轮内不重复；重排/重扫作废） */
@@ -517,11 +522,23 @@ public class MusicService extends MediaSessionService {
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_ENDED) {
                     handlePlaybackEnded();
+                } else if (playbackState == Player.STATE_READY) {
+                    // 预装载成功：此后再报错按真实播放失败处理
+                    preloadingItem = false;
                 }
             }
 
             @Override
             public void onPlayerError(PlaybackException error) {
+                // 预装载（仅装载不出声）失败：不弹 Toast、不自动跳歌，静默
+                // 回到未起播状态，等用户真正点播放时再走完整起播
+                //（届时坏曲一次提示+自动跳下一首，反馈与接续语义都在）。
+                // 刚装授权即“弹好几遍无法播放+自己开始放歌”的根源：这里把
+                // 冷启动装载失败误当成播放中断推进了跳歌链
+                if (preloadingItem) {
+                    preloadingItem = false;
+                    return;
+                }
                 // 文件损坏/不可解码：Toast+跳歌+连续失败上限（旧版同步 prepare
                 // 失败路径同行为；达上限停下并同步 UI 为暂停态）
                 if (!musicList.isEmpty()) {
@@ -1205,8 +1222,12 @@ public class MusicService extends MediaSessionService {
         try {
             player.stop();
             setMediaItem(musicBean);
+            // 预装载标记置位：装载期失败按“选中项不可用”静默处理
+            //（见 onPlayerError），不进跳歌链
+            preloadingItem = true;
             player.prepare(); // 预装载并停在 0ms，不 play
         } catch (Exception e) {
+            preloadingItem = false;
             e.printStackTrace();
             return;
         }
@@ -1895,6 +1916,9 @@ public class MusicService extends MediaSessionService {
     /** 播放指定曲目（队列为推进基准：next/previous 沿 playQueue 走）。
      *  失败自动跳下一首（连续达上限停下并同步 UI 为暂停态） */
     private void playBean(LocalMusicBean musicBean) {
+        // 显式播放：装载/播放失败按真实失败处理（Toast+跳歌），
+        // 与预装载的静默语义区分
+        preloadingItem = false;
         try {
             setMediaItem(musicBean);
             player.prepare();
@@ -2161,6 +2185,18 @@ public class MusicService extends MediaSessionService {
             return;
         }
         if (!player.getPlayWhenReady()) {
+            // 预装载失败/出错后停在 IDLE：单 play() 无法重启，改走完整
+            // 起播流程——坏曲此时会一次提示并自动跳到可播曲目
+            //（覆盖通知栏/媒体面板/小部件/页面按钮所有播放入口，
+            //  都统一汇到 PlayerBridge.play()/playPause() → 本方法）
+            if (player.getPlaybackState() == Player.STATE_IDLE
+                    && player.getCurrentMediaItem() != null) {
+                LocalMusicBean cur = getCurrentTrack();
+                if (cur != null) {
+                    playBean(cur);
+                }
+                return;
+            }
             // 焦点被其他 App 占用时不出声，等焦点回来（焦点监听会自动续播）
             if (!requestFocus()) {
                 pausedByFocusLoss = true;
