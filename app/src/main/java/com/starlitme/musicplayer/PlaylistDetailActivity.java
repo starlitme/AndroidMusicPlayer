@@ -66,6 +66,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     private int okCount = 0;
     /** 取色主题顶部色缓存（多选态标题栏无缝配色用） */
     private int themeTopColor;
+    /** 内容列（标题栏+列表）：不写 fitsSystemWindows，改由它自己 paddingTop 避让状态栏 */
+    private View contentCol;
 
     /** 取色渐变背景根容器 + 标题栏渐显控件。
      *  headerTintView=顶部 189dp 取色渐变覆盖层（标题栏+头部区），
@@ -128,9 +130,6 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // 沉浸式窗口：状态栏透明 + 内容铺到状态栏之下，顶部取色渐变直达屏幕物理顶
-        //（与组内页、播放页同一手法，见 setupImmersiveWindow 注释）
-        setupImmersiveWindow();
         // 返回键：条目多选态优先退出（OnBackPressedCallback；targetSdk 33+
         // 预测性返回下废弃的 onBackPressed 不再回调）
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
@@ -159,9 +158,17 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         countTv = findViewById(R.id.pldetail_count);
         rv = findViewById(R.id.pldetail_rv);
         rootLayout = findViewById(R.id.pldetail_root);
+        contentCol = findViewById(R.id.pldetail_content);
         titleBar = findViewById(R.id.pldetail_title_bar);
         titleDivider = findViewById(R.id.pldetail_title_divider);
         headerTintView = findViewById(R.id.pl_header_tint);
+        // 沉浸式：内容铺到状态栏之下（与组内页/播放页同口径），再由内容列
+        // paddingTop 避让图标。不能用 fitsSystemWindows——它会在顶部留空隙，
+        // 边到边下状态栏透明、露出的正是那条空隙底色
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         stickyBar = findViewById(R.id.pl_sticky_bar);
         stickyPlayTv = findViewById(R.id.pps_text);
         stickyRow = findViewById(R.id.pps_row);
@@ -214,6 +221,13 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         bindService(new Intent(this, MusicService.class), connection, BIND_AUTO_CREATE);
         initMiniBar();
         initGlassOverlay();
+        // 状态栏避让要等布局完成才量得到 insets（onResume 还会再调一次兜底）
+        contentCol.post(new Runnable() {
+            @Override
+            public void run() {
+                applyStatusBarInset();
+            }
+        });
     }
 
     /** 液态玻璃覆盖层：绑定歌单内容层与迷你栏胶囊 */
@@ -262,6 +276,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
         super.onResume();
         // 液态玻璃开关（从设置页返回即时生效）
         applyLiquidGlass();
+        // 状态栏色条：insets 高度在旋屏/分屏后可能变，回来时重新量一次
+        applyStatusBarInset();
         // 玻璃重录一帧：浮层已不做无条件每帧重绘，内容变化后需显式推一次
         if (glassOverlay != null) {
             glassOverlay.invalidateBackdrop();
@@ -347,23 +363,57 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
     }
 
     /**
-     * 沉浸式窗口：状态栏透明 + 内容铺到状态栏之下（LAYOUT_FULLSCREEN 系标志），
-     * 页面顶部的取色渐变因此一直延伸到屏幕物理顶，状态栏不再是一条割裂的固定色带。
+     * 把算出来的页面顶部色刷到状态栏，并按底色明暗切状态栏图标黑/白。
      *
-     * 为什么不用 setStatusBarColor 给状态栏上色：本项目 targetSdk 36，Android 15+
-     * 强制边到边，setStatusBarColor 已是空操作且状态栏恒定透明——观感实际由
-     * "窗口背景"与"内容是否铺上去"决定。播放页早已这么做
-     * （NowPlayingActivity.updateImmersiveWindow），此处对齐同一做法。
+     * 为什么不是"状态栏透明 + LAYOUT_FULLSCREEN 让页面铺上去"（试过，没用）：
+     * 实测（API 37）状态栏整条恒为 {@code #F0F0F0}，正是主题里写死的
+     * {@code android:statusBarColor=@color/black_light}——那条区域由**系统状态栏窗口**
+     * 绘制，改 Window 背景、加 LAYOUT_FULLSCREEN 都盖不过它，{@code setStatusBarColor()}
+     * 才是唯一能真正改到它的入口。
      *
-     * 根布局仍 fitsSystemWindows=true：内容自行避让状态栏（标题栏不顶到图标下），
-     * 只有状态栏那条区域改由页面顶部取色填充，与页面连成一体。
+     * 图标明暗：日间档顶色是"12% 基色 + 88% 白"的淡彩（很亮）→ 深色图标；
+     * 夜间档顶色被压暗（×0.45）→ 浅色图标。用**感知亮度**判定而非日夜模式——
+     * 深色封面的日间档也可能偏暗。
      */
-    private void setupImmersiveWindow() {
-        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+    private void applyStatusBarColor(int color) {
+        getWindow().setStatusBarColor(color); // 老系统（边到边未强制）直接生效
+        boolean lightIcon = perceivedLuminance(color) > 0.6f;
         View decor = getWindow().getDecorView();
-        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        int vis = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(lightIcon
+                ? (vis | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+                : (vis & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
+    }
+
+    /**
+     * 让内容列避开状态栏：把状态栏高度设成它的 paddingTop。
+     *
+     * 为什么给内容列加 padding 而不是给根布局加：根布局要铺到屏幕物理顶（顶部渐变
+     * 才能画进状态栏），只有内容列该往下让。顶部渐变覆盖层（pl_header_tint）是根布局
+     * 的另一个子 view、不在内容列里，因此不受影响——它照样从 y=0 开始画，正好把状态栏
+     * 与标题栏连成同色。做法与组内页、播放页同口径。
+     *
+     * 取不到 insets 时回退 0（宁可少让，也不要叠加错位）。布局后与 onResume 各调一次。
+     */
+    private void applyStatusBarInset() {
+        if (contentCol == null) {
+            return;
+        }
+        int top = 0;
+        androidx.core.view.WindowInsetsCompat insets =
+                androidx.core.view.ViewCompat.getRootWindowInsets(contentCol);
+        if (insets != null) {
+            top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top;
+        }
+        if (contentCol.getPaddingTop() != top) {
+            contentCol.setPadding(contentCol.getPaddingLeft(), top,
+                    contentCol.getPaddingRight(), contentCol.getPaddingBottom());
+        }
+    }    /** 感知亮度（sRGB 加权，0=黑 1=白）：决定状态栏图标该黑还是该白 */
+    private static float perceivedLuminance(int color) {
+        return (0.299f * Color.red(color)
+                + 0.587f * Color.green(color)
+                + 0.114f * Color.blue(color)) / 255f;
     }
 
     /** 重算匹配 + 刷新计数与列表 */
@@ -503,9 +553,8 @@ public class PlaylistDetailActivity extends AppCompatActivity implements View.On
                     GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, card}));
         }
         themeTopColor = top; // 多选态标题栏无缝配色（与页面顶部同色）
-        // 窗口背景跟随页面顶部色：状态栏透明，它那条区域露出的就是窗口背景，
-        // 不跟着变的话页面顶部再好看，状态栏也是一条割裂的固定色带
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(top));
+        // 状态栏跟随页面顶部色（取色会随封面变化多次调用，这里每次都同步）
+        applyStatusBarColor(top);
     }
 
     /** 基色向白混合（ratio=基色保留浓度）：日间头部柔和淡彩 */

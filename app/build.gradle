@@ -4,15 +4,15 @@ plugins {
 
 android {
     namespace 'com.starlitme.musicplayer'
-    compileSdk 36
-    buildToolsVersion '36.1.0'
+    compileSdk 37
+    buildToolsVersion '37.0.0'
 
     defaultConfig {
         applicationId "com.starlitme.musicplayer"
         minSdk 24
-        targetSdk 36
+        targetSdk 37
         versionCode 9
-        versionName '1.1.7'
+        versionName '1.1.8'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -35,8 +35,8 @@ android {
         // Java 11：AGP 8.9 + D8 完全脱糖，minSdk 24 无碍；源/目标 8 已被
         // javac 标记未来移除（构建警告的来源），项目代码仍全部为 8 语法，
         // 升级仅提升上限，零行为变化
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
     lint {
         checkReleaseBuilds false

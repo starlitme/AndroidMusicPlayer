@@ -7,8 +7,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:id="@+id/group_detail_root"
-        android:fitsSystemWindows="true"
         android:background="@color/black_light">
+
+    <!-- 注意：根布局**刻意不写 fitsSystemWindows**，与播放页同口径（见 Java 侧
+          applyStatusBarInset）。它会把内容整体推到状态栏之下、在顶部留一条空隙，
+          Android 15+ 边到边下状态栏透明，露出的正是那条空隙——状态栏于是永远显示
+          "空隙底色"而不是页面取色，怎么改窗口背景都盖不住。
+         现在的做法：内容铺到屏幕物理顶（顶部渐变因此也画进状态栏），
+         由内容列自己的 paddingTop=状态栏高度来避让状态栏图标。 -->
 
     <!-- 顶部取色渐变覆盖层（固定 189dp=标题栏 57+头部 132，恰好在卡片顶边
          处渐变完成→与列表颜色无缝）：root 为纯卡片色，列表再短/滚到底/

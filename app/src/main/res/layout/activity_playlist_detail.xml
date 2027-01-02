@@ -5,9 +5,13 @@
         xmlns:android="http://schemas.android.com/apk/res/android"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fitsSystemWindows="true"
         android:id="@+id/pldetail_root"
         android:background="@color/black_light">
+
+    <!-- 注意：根布局**刻意不写 fitsSystemWindows**，与播放页同口径（见 Java 侧
+          applyStatusBarInset）。原因同组内页：它会在顶部留一条空隙，
+          边到边下状态栏透明、露出的就是那条空隙，于是状态栏永远显示空隙底色。
+         现在内容铺到屏幕物理顶（顶部渐变画进状态栏），由内容列 paddingTop 避让图标。 -->
 
     <!-- 顶部取色渐变覆盖层（固定 189dp=标题栏 57+头部 132，恰好在卡片顶边
          处渐变完成→与列表颜色无缝）：root 为纯卡片色，列表再短/滚到底/
